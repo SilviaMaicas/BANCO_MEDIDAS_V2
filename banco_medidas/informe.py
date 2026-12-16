@@ -18,7 +18,7 @@ import numpy as np
 
 from .planificacion import incertidumbre_relativa
 
-PARAMS = ["EDT", "T20", "T30", "C50", "C80", "D50", "Ts_ms", "DRR"]
+PARAMS = ["EDT", "T20", "T30", "T_karj", "C50", "C80", "D50", "Ts_ms", "DRR"]
 
 
 def promediar(resultados: dict[str, dict], fraccion: int = 1) -> dict:
@@ -31,8 +31,8 @@ def promediar(resultados: dict[str, dict], fraccion: int = 1) -> dict:
     for fc in bandas:
         fila = {}
         for p in PARAMS:
-            v = np.array([r[str(fc)][p] for r in resultados.values()
-                          if str(fc) in r and r[str(fc)][p] is not None], float)
+            v = np.array([r[str(fc)][p] for r in resultados.values()   # .get: cachés antiguas sin T_karj
+                          if str(fc) in r and r[str(fc)].get(p) is not None], float)
             v = v[np.isfinite(v)]
             fila[p] = {"media": float(v.mean()) if len(v) else None,
                        "sigma": float(v.std(ddof=1)) if len(v) > 1 else None, "N": int(len(v))}

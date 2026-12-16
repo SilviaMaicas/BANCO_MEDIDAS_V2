@@ -8,6 +8,8 @@ Por banda de octava, a partir de una respuesta al impulso:
   cuadrados (3382-2 §6 y anexo C);
 * indicadores de no linealidad ξ y de curvatura C (3382-2 anexo B);
 * C50, C80, D50, Ts (3382-1 anexo A.2.3) y DRR (no normalizado, VAP-SIM ec. 15);
+* T60 por ajuste no lineal de un decaimiento exponencial más ruido de fondo
+  (Karjalainen et al. 2002), el método de referencia del ACE Challenge;
 * comprobaciones de validez: rango dinámico (35 dB para T20, 45 dB para T30),
   B·T > 16 (3382-2 §7.3) y ξ, C.
 
@@ -161,6 +163,67 @@ def ajustar(edc_db: np.ndarray, fs: int, sup: float, inf: float) -> Ajuste:
     return Ajuste(-60.0 / b, 1000 * (1 - r2), True)
 
 
+# ---------------------------------------------------------------- Karjalainen
+@dataclass
+class AjusteKarjalainen:
+    T: float             # s
+    ruido_db: float      # nivel de ruido ajustado (dB respecto al máximo de la envolvente)
+    residuo_db: float    # error RMS del ajuste en dB
+    rango_db: float      # nivel inicial del decaimiento sobre el ruido
+    valido: bool
+    motivo: str = ""
+
+
+def karjalainen(e: np.ndarray, fs: int, T_ini: float | None = None, trama_s: float = 0.005,
+                inicio_db: float = -5.0) -> AjusteKarjalainen:
+    """T60 por ajuste no lineal del modelo E(t) = A·exp(−13,82·t/T) + N a la
+    envolvente de energía (Karjalainen, Antsalo, Mäkivirta, Peltonen y Välimäki,
+    JAES 2002), como en la referencia del ACE Challenge (Eaton et al. 2016).
+
+    A diferencia de la integral de Schroeder, no hace falta cortar la respuesta:
+    el ruido de fondo es un parámetro del modelo. La envolvente se toma en tramas
+    de ``trama_s`` y el ajuste se hace en dB (mínimos cuadrados con
+    ``scipy.optimize.least_squares``) desde que la envolvente cae ``inicio_db``
+    por debajo de su máximo (fuera queda el sonido directo) hasta el final.
+    Implementación propia a partir de la descripción publicada del método.
+    """
+    from scipy.optimize import least_squares
+
+    n = max(1, int(trama_s * fs))
+    v, tc = _medias_por_intervalo(np.asarray(e, float), n)
+    if len(v) < 8 or v.max() <= 0:
+        return AjusteKarjalainen(np.nan, np.nan, np.nan, np.nan, False, "respuesta demasiado corta")
+    v, tc = v[v > 0], tc[v > 0]   # tramas de relleno a cero (no son ruido medido)
+    L = _db(v / v.max())
+    i0 = int(np.argmax(L <= inicio_db)) if np.any(L <= inicio_db) else 0
+    i0 = max(i0, int(np.argmax(L)))
+    t = (tc[i0:] - tc[i0]) / fs
+    y = L[i0:]
+    if len(y) < 6:
+        return AjusteKarjalainen(np.nan, np.nan, np.nan, np.nan, False, "pocos puntos tras el directo")
+    ruido0 = float(np.mean(y[-max(len(y) // 10, 1):]))
+    T0 = T_ini if T_ini and np.isfinite(T_ini) and T_ini > 0 else max(t[-1] / 3, 0.05)
+
+    def modelo(p, t):
+        a, logT, nn = p
+        return 10 * np.log10(10 ** (a / 10) * np.exp(-13.8155 * t / np.exp(logT)) + 10 ** (nn / 10))
+
+    try:
+        r = least_squares(lambda p: modelo(p, t) - y, x0=[y[0], np.log(T0), ruido0],
+                          bounds=([y[0] - 20, np.log(0.01), -200], [y[0] + 20, np.log(30.0), 0]),
+                          loss="soft_l1", f_scale=1.0)
+    except ValueError as ex:
+        return AjusteKarjalainen(np.nan, np.nan, np.nan, np.nan, False, str(ex))
+    a, logT, nn = r.x
+    T = float(np.exp(logT))
+    res = float(np.sqrt(np.mean((modelo(r.x, t) - y) ** 2)))
+    rango = float(a - nn)
+    ok, motivo = r.success, "" if r.success else "el ajuste no converge"
+    if ok and rango < 20:
+        ok, motivo = False, f"solo {rango:.0f} dB de decaimiento sobre el ruido (< 20 dB)"
+    return AjusteKarjalainen(T, float(nn), res, rango, ok, motivo)
+
+
 # ---------------------------------------------------------------- resultados
 @dataclass
 class Banda:
@@ -177,6 +240,8 @@ class Banda:
     Ts_ms: float = np.nan
     DRR: float = np.nan
     rango_dinamico_db: float = np.nan
+    T_karj: float = np.nan        # T60 por Karjalainen et al. (2002)
+    residuo_karj_db: float = np.nan
     t1_s: float = np.nan
     avisos: list[str] = field(default_factory=list)
 
@@ -230,6 +295,12 @@ def analizar(h: np.ndarray, fs: int, bandas=BANDAS_OCTAVA, delta_directo: float 
         for nombre, aj in (("EDT", edt), ("T20", t20), ("T30", t30)):
             if not aj.valido:
                 b.avisos.append(f"{nombre}: {aj.motivo}")
+        kj = karjalainen(e[: max(len(e) - relleno, 1)], fs,   # sin el relleno de ceros final
+                         T_ini=t20.T if np.isfinite(t20.T) else edt.T)
+        b.T_karj = kj.T if kj.valido else np.nan
+        b.residuo_karj_db = kj.residuo_db
+        if not kj.valido:
+            b.avisos.append(f"Karjalainen: {kj.motivo}")
         if np.isfinite(b.T20) and np.isfinite(b.T30):
             b.curvatura = 100 * (b.T30 / b.T20 - 1)
         # criterios de validez

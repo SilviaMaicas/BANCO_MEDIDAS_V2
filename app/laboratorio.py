@@ -678,7 +678,7 @@ def _resultado(s):
     else:
         st.pyplot(figura_rir(s.rir(ultima), r["fs"], ultima))
         st.dataframe([{"Banda": k, **{p: (round(v, 3) if isinstance(v, float) else v)
-                                      for p, v in b.items() if p in ("T20", "T30", "EDT", "C50", "D50", "DRR",
+                                      for p, v in b.items() if p in ("T20", "T30", "T_karj", "EDT", "C50", "D50", "DRR",
                                                                       "rango_dinamico_db")}}
                       for k, b in r["parametros"].items()], hide_index=True)
     if st.button("Marcar como descartada"):
@@ -864,11 +864,14 @@ def pagina_resultados():
                        "(ACE Challenge, Gamper y Tashev 2018, Löllmann et al. 2010). No forma parte de la "
                        "tabla ISO del recinto. La u(T20) de la ec. A.4 no se aplica a la banda ancha.")
             st.markdown("**Banda ancha** (media espacial ± σ)")
-            st.markdown(tabla_markdown(r["banda_ancha"], params=("EDT", "T20", "T30")))
+            st.markdown(tabla_markdown(r["banda_ancha"], params=("EDT", "T20", "T30", "T_karj")))
+            st.caption("T_karj: T60 por ajuste no lineal de decaimiento exponencial + ruido "
+                       "(Karjalainen et al. 2002), el método de la referencia del ACE Challenge. No necesita "
+                       "cortar la respuesta: el ruido de fondo es un parámetro del ajuste.")
             st.markdown("**Tercios de octava**")
             st.dataframe([{"Banda (Hz)": int(fc),
                            **{p: (None if v[p]["media"] is None else round(v[p]["media"], 3))
-                              for p in ("T20", "T30")},
+                              for p in ("T20", "T30", "T_karj")},
                            "σ T20": None if v["T20"]["sigma"] is None else round(v["T20"]["sigma"], 3)}
                           for fc, v in r["tercios"].items()], hide_index=True)
     if st.button("Generar informe ISO 3382-2 §9.2"):

@@ -80,3 +80,23 @@ def test_banda_ancha_y_tercios():
     assert abs(frecuencia_exacta(1250, 3) - 1258.9) < 0.1
     lo, hi = bordes(1000, 3)
     assert abs(hi / lo - 10 ** 0.1) < 1e-9
+
+
+def test_karjalainen_con_ruido():
+    """T60 por Karjalainen et al. (2002): sin cortar la respuesta, con ruido de fondo."""
+    import numpy as np
+    from banco_medidas.iso3382 import analizar_banda_ancha, karjalainen
+
+    fs = 48000
+    rng = np.random.default_rng(1)
+    for T, snr in ((0.3, 40), (0.6, 60), (1.2, 40)):
+        t = np.arange(int(2.5 * fs)) / fs
+        h = rng.standard_normal(len(t)) * np.exp(-6.91 * t / T)
+        h[0] = 3.0
+        h += 10 ** (-snr / 20) * rng.standard_normal(len(t))
+        b = analizar_banda_ancha(h, fs)
+        assert abs(b.T_karj - T) / T < 0.02, (T, snr, b.T_karj)
+        assert b.residuo_karj_db < 1.0
+    # solo ruido: no hay decaimiento que ajustar
+    kj = karjalainen(rng.standard_normal(fs) ** 2, fs)
+    assert not kj.valido

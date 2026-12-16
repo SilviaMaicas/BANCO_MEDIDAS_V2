@@ -246,7 +246,7 @@ class Sesion:
             r = self.procesar_toma(nombre)
             if not r["valida"] or r.get("tipo") == "voz":
                 continue
-            if "banda_ancha" not in r:   # caché anterior a la banda ancha y los tercios
+            if "T_karj" not in (r.get("banda_ancha") or {}).get("0", {}):   # caché anterior a estos cálculos
                 r = self.procesar_toma(nombre, forzar=True)
             validas.append((f"{t['pos_fuente']}-{t['pos_mic']}", r))
         salida = self._promediar_tomas(validas, "parametros")
