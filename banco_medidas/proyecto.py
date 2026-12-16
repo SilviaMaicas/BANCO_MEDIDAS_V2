@@ -19,7 +19,7 @@ from dataclasses import asdict
 import numpy as np
 
 from . import BANDAS_OCTAVA
-from .calidad import comprobar, toma_valida
+from .calidad import comprobar, toma_valida, verificar_promediado
 from .deconv import procesar_grabacion
 from .informe import promediar
 from .iso3382 import a_diccionario, analizar
@@ -98,8 +98,11 @@ class Sesion:
             raise ValueError(f"La toma está a {fs} Hz y la señal a {am.fs} Hz")
         res = procesar_grabacion(y, am)
         bandas = analizar(res.rir_media, fs)
+        # ISO 3382-2 §5.3.2: cada barrido por separado, para verificar el promedio
+        bandas_barridos = [analizar(r, fs) for r in res.rirs]
+        ver = verificar_promediado(res, bandas, bandas_barridos)
         meta = self.cargar(os.path.join("tomas", nombre + ".json"), {})
-        comp = comprobar(x, res, bandas, meta.get("medida", "A1"))
+        comp = comprobar(x, res, bandas, meta.get("medida", "A1"), ver)
         np.save(self.ruta("tomas", nombre + ".rir.npy"), res.rir_media.astype(np.float32))
         salida = {
             "nombre": nombre,
@@ -107,6 +110,8 @@ class Sesion:
             "ppm": res.deriva.ppm if res.deriva else None,
             "residuo_deriva": res.deriva.residuo_central if res.deriva else None,
             "parametros": a_diccionario(bandas),
+            "parametros_por_barrido": [a_diccionario(b) for b in bandas_barridos],
+            "verificacion_promedio": ver,
             "comprobaciones": [asdict(c) for c in comp],
             "valida": toma_valida(comp),
         }

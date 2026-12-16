@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from banco_medidas import BANDAS_OCTAVA, captura  # noqa: E402
 from banco_medidas.calibracion import ruido_por_octava, sensibilidad, tono  # noqa: E402
-from banco_medidas.informe import grafica_T, informe_markdown, tabla_markdown  # noqa: E402
+from banco_medidas.informe import grafica_T, informe_markdown, tabla_markdown, tabla_por_posicion  # noqa: E402
 from banco_medidas.iso3382 import (analizar, curva_decaimiento, inicio_directo,  # noqa: E402
                                    lundeby)
 from banco_medidas.metadatos import MEDIDAS, Toma, nombre_toma  # noqa: E402
@@ -590,10 +590,13 @@ def pagina_resultados():
         st.info("Sin resultados todavía (o ninguna toma válida).")
         return
     st.write(f"Combinaciones válidas: {len(r['por_combinacion'])} — tomas por combinación: {r['n_tomas']}")
+    st.subheader("Tiempo de reverberación del recinto (media espacial ± σ, ISO 3382-2 §8 a)")
     st.markdown(tabla_markdown(r["espacial"]))
     png = s.ruta("resultados", f"{medida}_T20.png")
     grafica_T(r["espacial"], png)
     st.image(png)
+    st.subheader("Parámetros por posición (ISO 3382-1 A.5: no se promedian en la sala)")
+    st.markdown(tabla_por_posicion(r["por_combinacion"]))
     if st.button("Generar informe ISO 3382-2 §9.2"):
         d = s.cargar("sesion.json")
         plan = s.cargar("plan.json") or {}

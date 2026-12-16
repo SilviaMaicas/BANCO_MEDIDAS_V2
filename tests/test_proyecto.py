@@ -40,3 +40,15 @@ def test_sesion_completa(tmp_path):
                           "combinaciones": v["combinaciones"]}, res["espacial"], res["por_combinacion"])
     assert "ISO 3382-2" in md and "**o)**" in md
     assert s.siguiente_toma("A1", "dodeca", "F1", list(m)[0], 0) == 2
+
+
+def test_informe_no_promedia_parametros_locales():
+    """ISO 3382-1 A.5: EDT, C50… por posición; la tabla del recinto solo da T."""
+    from banco_medidas.informe import promediar, tabla_markdown, tabla_por_posicion
+
+    pos = {f"F1-M{i}": {"500": {"EDT": 0.5 + i / 100, "T20": 0.5, "T30": 0.5, "C50": i, "C80": 1.0,
+                               "D50": 0.5, "Ts_ms": 30.0, "DRR": 0.0}} for i in range(1, 4)}
+    tabla = tabla_markdown(promediar(pos))
+    assert "T20" in tabla and "EDT" not in tabla and "C50" not in tabla
+    loc = tabla_por_posicion(pos)
+    assert all(f"F1-M{i}" in loc for i in range(1, 4)) and "**C50**" in loc

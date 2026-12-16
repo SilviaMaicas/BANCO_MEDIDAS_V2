@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .deconv import ResultadoToma
-from .iso3382 import Banda
+from .iso3382 import JND, Banda, inicio_directo
 
 
 @dataclass
@@ -23,8 +23,75 @@ class Comprobacion:
     grave: bool = True  # si falla, la toma se repite
 
 
+# ---------------------------------------------------------------- ISO 3382-2 §5.3.2
+BANDAS_VERIFICACION = (125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0)  # alcance ISO 3382
+TOL_ENERGIA_TEMPRANA_DB = 0.5
+
+
+def verificar_promediado(res: ResultadoToma, bandas_media: list[Banda],
+                         bandas_barridos: list[list[Banda]]) -> dict:
+    """Comprueba que el promediado síncrono no altera la respuesta impulsiva
+    (ISO 3382-2 §5.3.2: «si se utiliza el promediado temporal, es necesario
+    verificar...»).
+
+    Por banda de octava de 125 Hz a 4 kHz compara la respuesta promediada con
+    los barridos por separado:
+
+    * EDT, T20 y T30 de la media frente a la media de los valores de cada
+      barrido, en JND (ISO 3382-1 tabla A.1: 5 %). Debe ser ≤ 1 JND.
+    * Energía de los primeros 80 ms desde el directo (directo y primeras
+      reflexiones, donde un mal alineamiento se notaría en agudos): la de la
+      media frente a la media de las energías de cada barrido. Debe ser
+      ≤ 0,5 dB.
+
+    Devuelve {fc: {"EDT": jnd, "T20": jnd, "T30": jnd, "E80_db": dB}}.
+    """
+    from .filtros import filtrar_octava
+
+    fs = res.fs
+    t0 = inicio_directo(res.rir_media)
+    n80 = t0 + int(0.08 * fs)
+    out = {}
+    for j, bm in enumerate(bandas_media):
+        if bm.fc not in BANDAS_VERIFICACION:
+            continue
+        fila = {}
+        for p in ("EDT", "T20", "T30"):
+            vals = np.array([bb[j].__dict__[p] for bb in bandas_barridos], float)
+            vals = vals[np.isfinite(vals)]
+            m = getattr(bm, p)
+            fila[p] = (float(abs(m - vals.mean()) / vals.mean() / JND[p][1])
+                       if np.isfinite(m) and len(vals) >= 2 else None)
+
+        def e80(h):
+            hb = filtrar_octava(np.concatenate([np.zeros(int(0.1 * fs)), h]), fs, bm.fc)[int(0.1 * fs):]
+            return 10 * np.log10(np.sum(hb[max(t0 - int(0.0025 * fs), 0):n80] ** 2) + 1e-30)
+
+        indiv = np.mean([e80(r) for r in res.rirs])
+        fila["E80_db"] = float(e80(res.rir_media) - indiv)
+        out[int(bm.fc)] = fila
+    return out
+
+
+def comprobaciones_promediado(ver: dict) -> list[Comprobacion]:
+    out = []
+    peor_jnd = max((v for f in ver.values() for k, v in f.items() if k != "E80_db" and v is not None),
+                   default=None)
+    if peor_jnd is not None:
+        out.append(Comprobacion("Promedio sin alterar T (ISO 3382-2 §5.3.2)", f"{peor_jnd:.2f} JND",
+                                peor_jnd <= 1.0,
+                                "EDT, T20 y T30 de la media a ≤ 1 JND (5 %) de la media por barrido, 125 Hz–4 kHz"))
+    if ver:
+        peor_e = max(abs(f["E80_db"]) for f in ver.values())
+        out.append(Comprobacion("Promedio sin alterar el directo (ISO 3382-2 §5.3.2)", f"{peor_e:.2f} dB",
+                                peor_e <= TOL_ENERGIA_TEMPRANA_DB,
+                                "energía de los primeros 80 ms de la media a ≤ 0,5 dB de la de cada "
+                                "barrido, por octava de 125 Hz a 4 kHz"))
+    return out
+
+
 def comprobar(grabacion: np.ndarray, res: ResultadoToma, bandas: list[Banda],
-              medida: str = "A1") -> list[Comprobacion]:
+              medida: str = "A1", verificacion: dict | None = None) -> list[Comprobacion]:
     out = []
     pico = 20 * np.log10(np.max(np.abs(grabacion)) + 1e-30)
     out.append(Comprobacion("Recorte", f"{pico:.1f} dBFS", pico < -0.5,
@@ -41,6 +108,8 @@ def comprobar(grabacion: np.ndarray, res: ResultadoToma, bandas: list[Banda],
         d = float(np.max(res.dif_tomas_db))
         out.append(Comprobacion("Repetibilidad entre barridos", f"{d:.2f} dB", d < 0.5,
                                 "diferencia entre barridos < 0,5 dB por octava (VAP-SIM 11.3)"))
+    if verificacion is not None:
+        out += comprobaciones_promediado(verificacion)
     for b in bandas:
         req = 45.0 if 250 <= b.fc <= 4000 else 35.0
         out.append(Comprobacion(f"Rango dinámico {int(b.fc)} Hz", f"{b.rango_dinamico_db:.0f} dB",

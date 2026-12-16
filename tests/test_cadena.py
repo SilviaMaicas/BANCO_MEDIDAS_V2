@@ -71,3 +71,20 @@ def test_armonicos(am):
     y = y + 0.05 * y ** 2  # distorsión de 2.º orden
     res = procesar_grabacion(np.concatenate([np.zeros(5000), y]), am, corregir_deriva=False)
     assert np.max(np.abs(res.armonicos[2])) > 10 * np.max(np.abs(res.armonicos[3]))
+
+
+def test_verificacion_promediado_iso_5_3_2():
+    """ISO 3382-2 §5.3.2: con la deriva corregida el promedio no altera la
+    respuesta; sin corregirla, la comprobación lo detecta."""
+    from banco_medidas import captura, iso3382, senal
+    from banco_medidas.calidad import comprobaciones_promediado, verificar_promediado
+    from banco_medidas.deconv import procesar_grabacion
+
+    am = senal.archivo_medida()
+    y = captura.simular(am.senal, am.fs, T60=0.5, ppm=-250, snr_db=40, semilla=5)[:, 0].astype(float)
+    for corregir, debe_valer in ((True, True), (False, False)):
+        r = procesar_grabacion(y, am, corregir_deriva=corregir)
+        ver = verificar_promediado(r, iso3382.analizar(r.rir_media, am.fs),
+                                   [iso3382.analizar(h, am.fs) for h in r.rirs])
+        assert set(ver) == {125, 250, 500, 1000, 2000, 4000}
+        assert all(c.ok for c in comprobaciones_promediado(ver)) == debe_valer

@@ -3,8 +3,10 @@
 * T por banda: media aritmética de las combinaciones independientes y
   desviación típica espacial (§8 a).
 * Incertidumbre nominal por la ec. (A.4) con n = 10 (respuesta impulsiva).
-* EDT, C50, C80, D50, Ts y DRR: se dan por posición (describen condiciones
-  locales, ISO 3382-1 A.5), además de la media como resumen.
+* EDT, C50, C80, D50, Ts y DRR: solo por posición. ISO 3382-1 A.5 pide no
+  promediarlos sobre todas las posiciones porque describen condiciones
+  locales. La media y σ que calcula ``promediar`` son internas (para VAP-SIM)
+  y no salen en la tabla de resultados del recinto.
 * El informe incluye los puntos a)–o) de ISO 3382-2 §9.2.
 """
 
@@ -43,7 +45,8 @@ def _fmt(x, nd=2):
     return "—" if x is None or (isinstance(x, float) and not np.isfinite(x)) else f"{x:.{nd}f}"
 
 
-def tabla_markdown(prom: dict, params=("T20", "T30", "EDT", "C50", "D50", "DRR")) -> str:
+def tabla_markdown(prom: dict, params=("T20", "T30")) -> str:
+    """Tabla del recinto (ISO 3382-2 §9.1): solo tiempos de reverberación, media espacial ± σ."""
     bandas = list(prom)
     cab = "| Parámetro | " + " | ".join(f"{b} Hz" for b in bandas) + " |\n"
     cab += "|---|" + "---|" * len(bandas) + "\n"
@@ -84,6 +87,27 @@ def grafica_T(prom: dict, ruta_png: str, param: str = "T20") -> None:
     plt.close(fig)
 
 
+PARAMS_LOCALES = (("EDT", "s", 3), ("C50", "dB", 1), ("C80", "dB", 1), ("D50", "", 2),
+                  ("Ts_ms", "ms", 0), ("DRR", "dB", 1))
+
+
+def tabla_por_posicion(por_posicion: dict[str, dict]) -> str:
+    """Una tabla por parámetro local (ISO 3382-1 A.5): filas = combinación, columnas = bandas."""
+    if not por_posicion:
+        return ""
+    bandas = list(next(iter(por_posicion.values())))
+    out = []
+    for p, u, nd in PARAMS_LOCALES:
+        out.append(f"**{p}**" + (f" ({u})" if u else ""))
+        out.append("")
+        out.append("| Fuente–micrófono | " + " | ".join(f"{b} Hz" for b in bandas) + " |")
+        out.append("|---|" + "---|" * len(bandas))
+        for comb, res in por_posicion.items():
+            out.append(f"| {comb} | " + " | ".join(_fmt(res.get(b, {}).get(p), nd) for b in bandas) + " |")
+        out.append("")
+    return "\n".join(out)
+
+
 def informe_markdown(sala: dict, sesion: dict, plan: dict, prom: dict,
                      por_posicion: dict[str, dict], ruta_png: str | None = None) -> str:
     """Informe con los apartados a)–o) de ISO 3382-2 §9.2."""
@@ -110,21 +134,23 @@ def informe_markdown(sala: dict, sesion: dict, plan: dict, prom: dict,
         f"**j)** Equipo: {sesion.get('equipos', '')}.",
         "**k)** Evaluación de las curvas: recta de mínimos cuadrados (anexo C) sobre la curva de "
         "Schroeder con corte y corrección de Lundeby (ISO 3382-1 §5.3.3).",
-        "**l)** Promedio en cada posición: una respuesta impulsiva por posición, media alineada de "
-        "4 barridos tras corregir la deriva de reloj.",
-        "**m)** Promedio espacial: media aritmética de los tiempos de reverberación (§8 a).",
+        "**l)** Promedio en cada posición (§5.2.2): en cada toma, promediado síncrono de los 4 barridos "
+        "después de corregir la deriva de reloj y alinear por el directo. Se ha verificado en cada toma que "
+        "el promediado no altera la respuesta (§5.3.2): EDT, T20 y T30 de la media a ≤ 1 JND (5 %) de la "
+        "media de los barridos por separado, y energía de los primeros 80 ms a ≤ 0,5 dB, en cada octava de "
+        "125 Hz a 4 kHz. Las tomas repetidas y las orientaciones de la fuente se combinan con la media "
+        "aritmética de los tiempos de reverberación individuales (§5.2.2, primera opción; ISO 3382-1 A.4).",
+        "**m)** Promedio espacial: media aritmética de los tiempos de reverberación de todas las "
+        "combinaciones fuente–micrófono independientes, con su desviación típica (§8 a). EDT, C50, C80, "
+        "D50, Ts y DRR no se promedian en el recinto (ISO 3382-1 A.5): se dan por posición.",
         "**n)** Resultados:",
         "",
         tabla_markdown(prom),
     ]
     if ruta_png:
         lineas += [f"![T20]({ruta_png})", ""]
-    lineas += ["### Resultados por posición (ISO 3382-1 A.5: condiciones locales)", ""]
-    for comb, res in por_posicion.items():
-        lineas.append(f"**{comb}** — " + "; ".join(
-            f"{b} Hz: T20 {_fmt(res[b]['T20'], 3)} s, EDT {_fmt(res[b]['EDT'], 3)} s, "
-            f"C50 {_fmt(res[b]['C50'], 1)} dB" for b in res))
-        lineas.append("")
+    lineas += ["### Resultados por posición (ISO 3382-1 A.5: condiciones locales, sin promediar)", "",
+               tabla_por_posicion(por_posicion), ""]
     lineas += [
         f"**o)** Fecha: {sesion.get('fecha', hoy)}. Organismo: {sesion.get('organismo', 'Universidad de Zaragoza — TFG')}.",
         "",

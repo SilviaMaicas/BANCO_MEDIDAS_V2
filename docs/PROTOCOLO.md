@@ -209,7 +209,7 @@ Archivo único, igual para todas las medidas, generado por el banco (página 3):
 | Marcador 3 | 0,5 s | — |
 | Silencio | 1 s | — |
 
-Pico a −3 dBFS. Los 2 s de silencio valen para T ≤ 0,7 s (1,5·T60 más la latencia). **Si T > 1 s, regenerar con más silencio.** L·ln 2 ≈ 1 s separa el 2.º armónico de la respuesta lineal. La señal cumple [3382-2] §5.3.2: el barrido cubre las bandas medidas y no se promedia en el tiempo sin comprobar que la RI no cambia, porque el banco compara los 4 barridos.
+Pico a −3 dBFS. Los 2 s de silencio valen para T ≤ 0,7 s (1,5·T60 más la latencia). **Si T > 1 s, regenerar con más silencio.** L·ln 2 ≈ 1 s separa el 2.º armónico de la respuesta lineal. La señal cumple [3382-2] §5.3.2: el barrido cubre las bandas medidas y, como se promedia en el tiempo, el banco comprueba en cada toma que el promedio no cambia la RI (ver «Procesado»).
 
 ### 3.6 Comprobación previa (cada vez que cambie la cadena)
 
@@ -239,7 +239,8 @@ Pico a −3 dBFS. Los 2 s de silencio valen para T ≤ 0,7 s (1,5·T60 más la l
 
 **Procesado** (automático, idéntico para las RIR simuladas):
 
-1. Deriva → remuestreo → deconvolución regularizada de cada barrido → alineado por el directo → promedio de los 4 barridos.
+1. Deriva → remuestreo → deconvolución regularizada de cada barrido → alineado por el directo → promedio síncrono de los 4 barridos ([VAP] §11.3; con la integración de la respuesta impulsiva, el promedio solo mejora la SNR en 10·log₁₀4 ≈ 6 dB: [3382-2] §7.2).
+   - **Verificación del promedio en cada toma ([3382-2] §5.3.2).** Se analiza además cada barrido por separado y, en cada octava de 125 Hz a 4 kHz, se exige: EDT, T20 y T30 de la media a ≤ 1 JND (5 %, [3382-1] tabla A.1) de la media de los barridos, y energía de los primeros 80 ms a ≤ 0,5 dB. Si no se cumple, la toma no es válida y se repite. Los parámetros de cada barrido se guardan con la toma (`parametros_por_barrido`).
 2. Por octava, con filtros de fase cero sobre la RIR de banda ancha:
    - curva de Schroeder desde t0 (primer punto a menos de 20 dB del máximo, [3382-1] A.3.4);
    - punto de corte t1 y corrección C de **Lundeby** ([3382-1] §5.3.3: C calculada con la pendiente de los últimos 10 dB antes de t1).
@@ -248,9 +249,9 @@ Pico a −3 dBFS. Los 2 s de silencio valen para T ≤ 0,7 s (1,5·T60 más la l
    - no linealidad ξ = 1000·(1 − r²): lo normal es 0–5 ‰ y > 10 ‰ se marca como dudoso;
    - curvatura C = 100·(T30/T20 − 1): lo normal es 0–5 % y > 10 % se marca como dudoso.
 5. **C50, C80, D50 y Ts** ([3382-1] A.2.3) y **DRR** con una ventana del directo de ±2,5 ms ([VAP] ec. 15, no normalizado).
-6. Por combinación: media aritmética de orientaciones y tomas válidas ([3382-1] A.4).
+6. Por combinación: media aritmética de los parámetros de las orientaciones y de las tomas válidas ([3382-2] §5.2.2, primera opción; [3382-1] A.4).
 7. **Promedio espacial** ([3382-2] §8 a): media aritmética de T por banda sobre las combinaciones independientes, con su desviación típica y la incertidumbre de la ec. (A.4).
-8. EDT, C50, D50 y DRR también se dan **por posición**, porque describen condiciones locales ([3382-1] A.5).
+8. EDT, C50, C80, D50, Ts y DRR se dan **solo por posición**, sin promediar en el recinto, porque describen condiciones locales ([3382-1] A.5). La tabla de resultados del recinto lleva solo T20 y T30.
 
 ### A2. Geometría de la comparación con VAP-SIM
 
