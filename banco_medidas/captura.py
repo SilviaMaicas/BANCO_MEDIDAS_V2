@@ -40,6 +40,63 @@ def buscar_omnimic() -> list[dict]:
     return [d for d in dispositivos() if "omnimic" in d["nombre"].lower() and d["entradas"] > 0]
 
 
+class ErrorCaptura(RuntimeError):
+    """Error de audio explicado en español, con qué revisar."""
+
+
+CAUSAS = (
+    "Revisa, por este orden:\n"
+    "1. Que el OmniMic esté conectado por USB y aparezca en la lista de entradas como «OmniMic» "
+    "(si no aparece, desconéctalo y vuelve a conectarlo, y recarga la página).\n"
+    "2. Que el software de OmniMic esté cerrado: mientras está abierto tiene ocupado el micrófono.\n"
+    "3. Windows › Configuración › Privacidad › Micrófono: «Permitir que las aplicaciones de escritorio "
+    "accedan al micrófono» activado.\n"
+    "4. Windows › Sonido › Grabación › OmniMic › Propiedades › Opciones avanzadas: «2 canales, 24 bits, "
+    "48000 Hz» (V2) y marcadas las dos casillas del modo exclusivo.\n"
+    "5. Si sigue fallando, elige la versión [Windows WASAPI] del OmniMic o desactiva «Modo exclusivo».")
+
+
+def _explicar(e: Exception, que: str, disp: dict | None) -> ErrorCaptura:
+    nombre = f"«{disp['nombre']}» [{disp['api']}]" if disp else "el dispositivo"
+    extra = ""
+    if disp and "omnimic" not in disp["nombre"].lower() and que == "grabar":
+        extra = (f"\n\nOjo: la entrada elegida es {nombre}, que no es el OmniMic. "
+                 "Si el micrófono no está conectado, usa el modo simulado.")
+    return ErrorCaptura(f"No se ha podido {que} con {nombre}: {e}{extra}\n\n{CAUSAS}")
+
+
+def canales_validos(disp: dict, pedidos: int) -> int:
+    """No pedir más canales de los que tiene el dispositivo."""
+    return max(1, min(pedidos, int(disp.get("entradas", pedidos) or pedidos)))
+
+
+def comprobar_dispositivos(fs: int, entrada: int | None, salida: int | None = None,
+                           canales_entrada: int = 2, exclusivo: bool = True) -> list[str]:
+    """Problemas que impedirían abrir los dispositivos con este formato (lista vacía si ninguno)."""
+    try:
+        import sounddevice as sd
+    except Exception as e:  # noqa: BLE001
+        return [f"sounddevice no está disponible: {e}"]
+    devs = dispositivos()
+    out = []
+    if entrada is not None:
+        d = devs[entrada]
+        try:
+            sd.check_input_settings(device=entrada, channels=canales_validos(d, canales_entrada),
+                                    samplerate=fs, dtype="float32",
+                                    extra_settings=_extra(d["api"], exclusivo))
+        except Exception as e:  # noqa: BLE001
+            out.append(str(_explicar(e, "grabar", d)))
+    if salida is not None:
+        d = devs[salida]
+        try:
+            sd.check_output_settings(device=salida, channels=min(2, d["salidas"]), samplerate=fs,
+                                     dtype="float32", extra_settings=_extra(d["api"], exclusivo))
+        except Exception as e:  # noqa: BLE001
+            out.append(str(_explicar(e, "reproducir", d)))
+    return out
+
+
 def _extra(api: str, exclusivo: bool):
     import sounddevice as sd
 
@@ -62,6 +119,8 @@ def reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
     devs = dispositivos()
     api_in = devs[dispositivo_entrada]["api"]
     api_out = devs[dispositivo_salida]["api"]
+    canales_entrada = canales_validos(devs[dispositivo_entrada], canales_entrada)
+    canales_salida = max(1, min(canales_salida, devs[dispositivo_salida]["salidas"]))
     n_total = len(senal) + int(2 * margen_s * fs)
     grab = np.zeros((n_total, canales_entrada), dtype=np.float32)
     pos = {"i": 0}
@@ -77,12 +136,19 @@ def reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
             raise sd.CallbackStop
 
     out = np.tile(senal.astype(np.float32)[:, None], (1, canales_salida))
-    with sd.InputStream(samplerate=fs, device=dispositivo_entrada, channels=canales_entrada,
-                        dtype="float32", callback=cb_in,
-                        extra_settings=_extra(api_in, exclusivo)):
+    try:
+        entrada = sd.InputStream(samplerate=fs, device=dispositivo_entrada, channels=canales_entrada,
+                                 dtype="float32", callback=cb_in,
+                                 extra_settings=_extra(api_in, exclusivo))
+    except sd.PortAudioError as e:
+        raise _explicar(e, "grabar", devs[dispositivo_entrada]) from e
+    with entrada:
         time.sleep(margen_s)
-        sd.play(out, fs, device=dispositivo_salida, blocking=True,
-                extra_settings=_extra(api_out, exclusivo))
+        try:
+            sd.play(out, fs, device=dispositivo_salida, blocking=True,
+                    extra_settings=_extra(api_out, exclusivo))
+        except sd.PortAudioError as e:
+            raise _explicar(e, "reproducir", devs[dispositivo_salida]) from e
         fin.wait(timeout=margen_s + 5)
     return grab[: pos["i"]]
 
@@ -92,10 +158,13 @@ def grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int = 
     """Grabación simple (ruido de fondo, calibrador, tono de referencia)."""
     import sounddevice as sd
 
-    api = dispositivos()[dispositivo_entrada]["api"]
-    x = sd.rec(int(duracion_s * fs), samplerate=fs, channels=canales, device=dispositivo_entrada,
-               dtype="float32", extra_settings=_extra(api, exclusivo))
-    sd.wait()
+    d = dispositivos()[dispositivo_entrada]
+    try:
+        x = sd.rec(int(duracion_s * fs), samplerate=fs, channels=canales_validos(d, canales),
+                   device=dispositivo_entrada, dtype="float32", extra_settings=_extra(d["api"], exclusivo))
+        sd.wait()
+    except sd.PortAudioError as e:
+        raise _explicar(e, "grabar", d) from e
     return x
 
 

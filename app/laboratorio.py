@@ -335,23 +335,39 @@ def pagina_senal():
 
 def _selector_dispositivos(fs):
     devs = captura.dispositivos()
-    simulado = st.toggle("Modo simulado (sin hardware)", value=not devs)
+    om = captura.buscar_omnimic()
+    if devs and not om:
+        st.warning("No se encuentra el **OmniMic** entre los dispositivos de grabación. Conéctalo por USB, "
+                   "espera a que Windows lo reconozca y recarga la página (F5). Mientras tanto, usa el modo "
+                   "simulado.")
+    simulado = st.toggle("Modo simulado (sin hardware)", value=not devs or not om)
     if simulado or not devs:
         return None, None, True
     entradas = [d for d in devs if d["entradas"] > 0]
     salidas = [d for d in devs if d["salidas"] > 0]
-    om = captura.buscar_omnimic()
+    # entre las entradas del OmniMic, preferir WASAPI (sin remuestreo del sistema)
+    om.sort(key=lambda d: "WASAPI" not in d["api"].upper())
     i_def = entradas.index(om[0]) if om else 0
-    c = st.columns(2)
+    c = st.columns([2, 2, 1])
     ent = c[0].selectbox("Entrada (OmniMic)", entradas, index=i_def,
                          format_func=lambda d: f"{d['id']}: {d['nombre']} [{d['api']}]")
     sal = c[1].selectbox("Salida (interfaz → amplificador)", salidas,
                          format_func=lambda d: f"{d['id']}: {d['nombre']} [{d['api']}]")
+    excl = c[2].toggle("Modo exclusivo", value=True, key="exclusivo",
+                       help="Solo actúa con WASAPI: Windows no remuestrea ni aplica efectos. Desactívalo solo "
+                            "si el dispositivo no se deja abrir así, y anótalo en Incidencias.")
+    if "omnimic" not in ent["nombre"].lower():
+        st.error(f"La entrada elegida («{ent['nombre']}») no es el OmniMic.")
     if int(ent["fs"]) != fs:
         st.warning(f"El dispositivo de entrada informa {ent['fs']:.0f} Hz; la sesión usa {fs} Hz. "
                    "Configura OmniMic en Windows (V2: 2 canales, 48 kHz).")
     if "WASAPI" not in ent["api"].upper():
-        st.caption("Recomendado en Windows: API WASAPI en modo exclusivo (sin remuestreo del sistema).")
+        st.caption("Recomendado en Windows: la versión [Windows WASAPI] del dispositivo, en modo exclusivo.")
+    problemas = captura.comprobar_dispositivos(fs, ent["id"], sal["id"], 2, excl)
+    for pr in problemas:
+        st.error(pr)
+    if not problemas:
+        st.caption("✅ Entrada y salida se pueden abrir a esta frecuencia de muestreo.")
     return ent["id"], sal["id"], False
 
 
@@ -379,7 +395,11 @@ def pagina_calibracion():
             x = tono(fs, dbfs=-20) + 1e-5 * np.random.default_rng().standard_normal(10 * fs)
             x = x[:, None]
         else:
-            x = captura.grabar(10, fs, ent)
+            try:
+                x = captura.grabar(10, fs, ent, exclusivo=st.session_state.get("exclusivo", True))
+            except captura.ErrorCaptura as e:
+                st.error(str(e))
+                return
         sens = sensibilidad(x[:, 0], fs, spl)
         cal = {"sensibilidad_dbfs_pa": sens, "referencia_db_spl": spl, "modo": modo}
         s.guardar(os.path.join("calibracion", "sensibilidad.json"), cal)
@@ -388,7 +408,12 @@ def pagina_calibracion():
         st.metric("Sensibilidad guardada", f"{cal['sensibilidad_dbfs_pa']:.2f} dBFS/Pa")
     st.subheader("Ruido de fondo (30 s, sala en condiciones de medida)")
     if st.button("Grabar ruido de fondo"):
-        x = (np.random.default_rng().standard_normal((30 * fs, 1)) * 1e-4) if simulado else captura.grabar(30, fs, ent)
+        try:
+            x = ((np.random.default_rng().standard_normal((30 * fs, 1)) * 1e-4) if simulado
+                 else captura.grabar(30, fs, ent, exclusivo=st.session_state.get("exclusivo", True)))
+        except captura.ErrorCaptura as e:
+            st.error(str(e))
+            return
         r = ruido_por_octava(x[:, 0], fs, cal.get("sensibilidad_dbfs_pa"))
         s.guardar(os.path.join("calibracion", "ruido_fondo.json"), r)
         st.bar_chart({f"{k} Hz": v for k, v in r.items()})
@@ -445,7 +470,12 @@ def pagina_captura():
             if simulado:
                 g = captura.simular(am.senal, fs, T60=d["sala"]["T_est"], semilla=toma_n)
             else:
-                g = captura.reproducir_y_grabar(am.senal, fs, sal, ent)
+                try:
+                    g = captura.reproducir_y_grabar(am.senal, fs, sal, ent,
+                                                    exclusivo=st.session_state.get("exclusivo", True))
+                except captura.ErrorCaptura as e:
+                    st.error(str(e))
+                    return
         meta = Toma(s.id, medida, fuente, pf, pm, int(orient), toma_n,
                     list(plan.get("fuentes", {}).get(pf, [])), list(plan.get("microfonos", {}).get(pm, [])),
                     equipos={"omnimic": f"{d['omnimic']} {d.get('omnimic_serie', '')}", "resto": d["equipos"]},
