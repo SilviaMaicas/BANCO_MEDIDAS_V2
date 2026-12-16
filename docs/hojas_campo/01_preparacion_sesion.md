@@ -28,4 +28,5 @@ Sesión: ______  Fecha: ______  Operador/a: ______
 ## Comprobación previa (PROTOCOLO §3.6)
 - [ ] Toma de prueba: pico entre −12 y −6 dBFS, sin recorte
 - [ ] Semáforo: deriva constante, repetibilidad < 0,5 dB, rango dinámico ≥ 45 dB (250 Hz–4 kHz)
-- [ ] 2.º armónico ≥ 40 dB por debajo del lineal
+- [ ] Armónicos 2.º a 5.º ≤ −40 dB respecto al lineal
+- [ ] Pestaña 5b: coherencia entre barridos y desfases sin avisos; diagnóstico limpio

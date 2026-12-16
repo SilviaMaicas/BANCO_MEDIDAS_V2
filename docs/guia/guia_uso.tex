@@ -106,7 +106,7 @@ las normas están en \arch{docs/PROTOCOLO.md}. Si los dos documentos no coincide
 \section{Qué es el programa y qué hace}
 
 El \emph{banco de medidas} es una aplicación web que se abre en el navegador del PC del laboratorio.
-Sirve para tres cosas:
+Sirve para cuatro cosas:
 
 \begin{enumerate}
   \item \textbf{Preparar} una sesión de medida: datos de la sala, posiciones de la fuente y del
@@ -118,6 +118,10 @@ Sirve para tres cosas:
         por bandas de octava, hace la media espacial que pide la norma y genera el informe de ensayo.
         También importa lo que se exporta desde el software de OmniMic (respuestas al impulso, ETC y
         curvas polares).
+  \item \textbf{Validar}: comprueba cada toma con la coherencia entre los 4 barridos, la sincronización
+        (marcadores y desfases), el recorte, los armónicos y la repetibilidad entre tomas, y la clasifica
+        como \textcolor{verde}{\textbf{Válida}}, \textcolor{ambar}{\textbf{Revisar}} o
+        \textcolor{rojo}{\textbf{Repetir}} (pestaña 5b).
 \end{enumerate}
 
 \subsection{Las dos rutas de medida}
@@ -204,7 +208,7 @@ A la izquierda está siempre:
   \item \textbf{Sesión activa}: el código de la sesión con la que se trabaja (y su descripción debajo).
         Todas las pestañas trabajan sobre la sesión activa; si no hay ninguna, avisan con «Abre o crea una
         sesión primero».
-  \item \textbf{Paso}: las ocho pestañas. Se recorren en orden la primera vez; después se puede saltar a
+  \item \textbf{Paso}: las nueve pestañas (1 a 7, la 5b de validación y la de protocolo). Se recorren en orden la primera vez; después se puede saltar a
         cualquiera.
   \item \textbf{Datos en …}: la carpeta donde se guarda todo.
 \end{itemize}
@@ -387,6 +391,7 @@ datos/S01/
   sesion.json             sala, condiciones, equipos, modelo de OmniMic
   plan.json               método ISO, posiciones, combinaciones, d_min
   senal/medida_v1.wav     archivo de medida (+ medida_v1.json)
+  senal/voz_<nombre>.wav  archivo de voz para V1 (+ .json), si lo hay
   calibracion/
     sensibilidad.json     dBFS/Pa del OmniMic
     ruido_fondo.json      ruido de fondo por octavas
@@ -395,6 +400,8 @@ datos/S01/
     S01_A1_..._t1.json    posiciones, equipos, condiciones, incidencias
     S01_A1_..._t1.res.json  resultados y comprobaciones (se recalculan)
     S01_A1_..._t1.rir.npy   respuesta al impulso promediada
+    S01_A1_..._t1.rirs.npy  respuesta al impulso de cada barrido (pestaña 5b)
+    S01_V1_..._t1.voz.wav   voz recortada y corregida de deriva (solo V1)
   omnimic/                exportaciones del software de OmniMic
   resultados/             A1_T20.png, A1_resultados.json, informe_A1.md
 \end{Verbatim}
@@ -402,7 +409,7 @@ datos/S01/
 \begin{nota}
 Los \arch{.wav} de \arch{tomas/} son los datos originales: no se editan, no se renombran y no se borran.
 Una toma mala se \emph{descarta} desde el programa (queda \arch{"descartada": true} en su JSON) y se graba
-otra. Los \arch{.res.json} y \arch{.rir.npy} se pueden borrar sin miedo: el programa los vuelve a calcular.
+otra. Los \arch{.res.json}, \arch{.rir.npy} y \arch{.rirs.npy} se pueden borrar sin miedo: el programa los vuelve a calcular.
 \end{nota}
 
 % ================================================================
@@ -412,7 +419,8 @@ Resumen del orden de trabajo. Cada paso se explica en la pestaña correspondient
 
 \begin{enumerate}
   \item \textbf{Antes de ir}: \arch{git pull}; comprobar que arranca; hoja de campo 1 impresa
-        (pestaña \pest{Protocolo}).
+        (pestaña \pest{Protocolo}). La primera vez con el equipo real, hacer antes la sesión de prueba
+        (sección~\ref{sec:prueba}).
   \item \textbf{En la sala}: medir dimensiones con el láser, elegir la esquina origen, anotar materiales,
         hacer fotos desde las cuatro esquinas, cerrar puertas y ventanas, apagar la climatización.
   \item \pest{1 · Sesión y sala}: crear la sesión con su código, dimensiones, T estimado, temperatura,
@@ -437,6 +445,137 @@ Para practicar sin equipo: activa \campo{Modo simulado} en las pestañas 4 y 5 y
 Se aprende en diez minutos y no estropea nada (usa una sesión de prueba, p.\ ej.\ \arch{S99} con
 descripción «Práctica»).
 \end{consejo}
+
+% ================================================================
+\section{Sesión de prueba (antes de las medidas reales)}\label{sec:prueba}
+
+Lista para la primera sesión en el laboratorio con el equipo real. Es la misma que la hoja de campo
+\arch{00_sesion_prueba.md} (pestaña \pest{Protocolo}): imprímela y márcala en papel.
+
+Sesión: S90  Fecha: \rule{1.6cm}{0.4pt}  Operador/a: \rule{1.6cm}{0.4pt}  Versión (\texttt{git log -1 -{}-oneline}): \rule{1.6cm}{0.4pt}
+
+Objetivo: comprobar que toda la cadena funciona en el laboratorio, medir cuánto tarda cada toma y
+recoger datos reales para fijar el umbral de coherencia (provisional: γ² ≥ 0,999). \textbf{Nada de esta
+sesión entra en los resultados del TFG.} Todo lo raro se apunta en \emph{Incidencias} de la toma.
+
+\subsection*{1. Antes de ir (en casa o en el PC del laboratorio)}
+\begin{itemize}[label=$\square$]
+  \item \arch{git pull} en la carpeta \arch{BANCO_MEDIDAS_V2}, rama \arch{main}
+  \item \arch{pip install -r requirements.txt}
+  \item \arch{python -m pytest -q} → 62 passed, 1 skipped (si falla algo, no seguir: pasar el error)
+  \item \arch{streamlit run app/laboratorio.py} arranca y aparecen 9 pasos (incluida la 5b)
+  \item Ensayo completo en \textbf{modo simulado} con la sesión \arch{S99} («Práctica»): plan, señal, calibración, 3 tomas A1, pestaña 5b, resultados
+  \item Hojas 1, 2 y 3 impresas (pestaña Protocolo) y esta hoja 0
+\end{itemize}
+
+\subsection*{2. Material}
+\begin{itemize}[label=$\square$]
+  \item OmniMic V2 + cable USB (y alargador USB si hace falta)
+  \item Calibrador 94 dB/1 kHz con adaptador, \textbf{o} sonómetro / SPL Meter de OmniMic para la calibración cruzada
+  \item Medidor láser, cinta métrica, cinta de carrocero, plomada
+  \item Termohigrómetro
+  \item Trípodes (micrófono y fuente pequeña)
+  \item Dodecaedro + amplificador + cables; interfaz de audio de salida
+  \item Dispositivo(s) bajo prueba (móvil/portátil/altavoz) con cargador y cable
+  \item Portátil auxiliar para las pruebas de «solo grabar» y C1
+  \item Protectores auditivos
+  \item Pendrive / disco para la copia de \arch{datos/}
+\end{itemize}
+
+\subsection*{3. Windows y cadena}
+\begin{itemize}[label=$\square$]
+  \item OmniMic V2: 2 canales, 48000 Hz («Calidad DVD») en el puerto USB que se usa
+  \item Salida (interfaz) también a 48000 Hz; «mejoras de audio» desactivadas en entrada y salida
+  \item Modo exclusivo permitido en los dos dispositivos (Sonido › Propiedades › Opciones avanzadas)
+  \item Privacidad › Micrófono: permitido para aplicaciones de escritorio
+  \item Software de OmniMic \textbf{cerrado} antes de grabar desde el programa
+  \item Suspensión selectiva de USB desactivada; cerrados Teams, navegador con vídeo, etc.
+\end{itemize}
+
+\subsection*{4. Programa: sesión de prueba}
+\begin{itemize}[label=$\square$]
+  \item Pestaña 1: crear \arch{S90}, descripción «Prueba de funcionamiento»; dimensiones medidas, T estimado, temperatura y humedad iniciales, equipos
+  \item Pestaña 2: plan (método de control basta para la prueba); \textbf{Guardar plan} cuando diga «cumple»; marcar en el suelo con cinta una posición de fuente y una de micrófono (±5 cm)
+  \item Pestaña 3: señal de medida generada; comprobar duración (≈ 54 s)
+  \item Pestaña 4: selector de dispositivos → OmniMic en \emph{Entrada} (versión [Windows WASAPI]) y la interfaz en \emph{Salida}; \textbf{Modo simulado desactivado}
+\end{itemize}
+
+\subsection*{5. Calibración y nivel}
+\begin{itemize}[label=$\square$]
+  \item Sensibilidad: \textbf{Grabar 10 s de referencia} (calibrador o calibración cruzada) → anotar dBFS/Pa: \rule{1.6cm}{0.4pt}
+  \item \textbf{Grabar ruido de fondo} (30 s, sala en silencio) → anotar nivel global: \rule{1.6cm}{0.4pt}
+  \item Toma de ajuste: pico entre −12 y −6 dBFS sin recorte → ganancia del amplificador anotada: \rule{1.6cm}{0.4pt}
+  \item \textbf{Desde aquí no se toca la ganancia de entrada ni la del amplificador}
+\end{itemize}
+
+\subsection*{6. Verificación de la cadena (1 toma A1 buena)}
+\begin{itemize}[label=$\square$]
+  \item La toma termina sin error y sale en verde (Válida) o ámbar (Revisar, ver por qué)
+  \item Deriva (ppm) plausible y constante → ppm: \rule{1.6cm}{0.4pt} (tarjeta+OmniMic suele ser < 100 ppm)
+  \item Pestaña 5b: error del marcador central < 0,5 muestras; desfases tras alinear ≈ 0
+  \item Pestaña 5b: γ² y SNR coherente por banda → γ² mínima: \rule{1.6cm}{0.4pt}  SNR coherente / SNR ruido parecidas
+  \item Diagnóstico de la 5b sin avisos; RIR limpia (sonido directo claro, sin ecos raros antes de él)
+  \item Armónicos 2.º–5.º ≤ −40 dB
+  \item T20 por bandas coherente con el T estimado de la pestaña 1
+  \item Tiempo real por toma (de colocar a resultado): \rule{1.6cm}{0.4pt} s
+\end{itemize}
+
+\subsection*{7. Repetibilidad}
+\begin{itemize}[label=$\square$]
+  \item 3 tomas seguidas en la \textbf{misma} posición (t1, t2, t3) sin mover nada
+  \item Pestaña 5b › repetibilidad entre tomas: diferencias < 0,5 dB y < 1 JND → máx. ΔT20: \rule{1.6cm}{0.4pt}
+  \item Recolocar el micrófono (quitar y volver a poner en la marca) y 1 toma más → ΔT20 / ΔEDT / ΔD50: \rule{1.6cm}{0.4pt}
+\end{itemize}
+
+\subsection*{8. Perturbaciones controladas (para calibrar el umbral de coherencia)}
+Una toma por fila, misma posición, apuntando en \emph{Incidencias} lo que se hizo. Anotar γ² mínima,
+estado y diagnóstico de la 5b.
+
+\begin{longtable}{p{0.8cm}p{6.6cm}p{1.6cm}p{1.6cm}p{3.6cm}}
+\toprule
+\textbf{\#} & \textbf{Condición} & \textbf{γ² mín.} & \textbf{Estado} & \textbf{Diagnóstico 5b} \\
+\midrule
+1–5 & Silencio, nadie se mueve (5 tomas de referencia) &  &  &  \\
+6 & Una persona camina por la sala durante la toma &  &  &  \\
+7 & Puerta abierta / climatización encendida &  &  &  \\
+8 & Alguien habla en voz normal durante un barrido &  &  &  \\
+9 & Amplificador +6 dB (vigilar recorte y armónicos) — \textbf{volver al nivel anotado después} &  &  &  \\
+10 & Sin modo exclusivo (o versión MME del dispositivo) &  &  &  \\
+\bottomrule
+\end{longtable}
+
+\begin{itemize}[label=$\square$]
+  \item Las tomas 1–5 salen Válidas; las perturbadas bajan γ² o salen en Revisar/Repetir
+  \item Umbral propuesto a la vista de los datos: γ² ≥ \rule{1.6cm}{0.4pt}
+\end{itemize}
+
+\subsection*{9. Otras rutas del programa}
+\begin{itemize}[label=$\square$]
+  \item \textbf{Solo grabar} (medida B o D, \emph{Quién reproduce} = dispositivo): copiar \arch{medida_v1.wav} al portátil/móvil, pulsar \boton{▶ Medir} y play en < 5 s → la toma se procesa; ppm del dispositivo: \rule{1.6cm}{0.4pt}
+  \item \textbf{C1} (importar): grabar la señal con el micrófono del portátil/móvil, pasar el WAV al PC e importarlo en la pestaña 5 → se procesa (remuestreo si no es 48 kHz)
+  \item \textbf{V1} (voz): crear el archivo de voz en la pestaña 3, reproducirlo y comprobar que se guarda el \arch{.voz.wav}
+  \item \textbf{Software de OmniMic}: una medida de IR, exportar WAV y ETC, importar en la pestaña 6; comparar T20 con el del programa → diferencia: \rule{1.6cm}{0.4pt}
+  \item Pestaña 7: \textbf{Procesar todas las tomas}, tabla, gráfica e informe se generan sin error
+\end{itemize}
+
+\subsection*{10. Al terminar}
+\begin{itemize}[label=$\square$]
+  \item Temperatura y humedad finales en la pestaña 1
+  \item Copia de \arch{datos/S90} al pendrive (no se sube a git)
+  \item Apuntar problemas de la interfaz (botones confusos, errores, tiempos) para corregir antes de las medidas reales
+  \item Si hubo un traceback: texto completo + \arch{git log -1}
+\end{itemize}
+
+\subsection*{Listo para las medidas reales si…}
+\begin{itemize}[label=$\square$]
+  \item Las tomas en silencio salen Válidas de forma repetible (≥ 3 de 3)
+  \item Deriva constante y marcador central < 0,5 muestras en todas
+  \item Repetibilidad entre tomas < 0,5 dB / < 1 JND
+  \item Rango dinámico ≥ 45 dB de 250 Hz a 4 kHz con el nivel elegido
+  \item Umbral de coherencia fijado con los datos de la tabla del apartado 8
+  \item Solo grabar, C1 e importación de OmniMic funcionan
+  \item Tiempo por toma conocido → plan de la sesión real ajustado (n.º de tomas que caben)
+\end{itemize}
 
 % ================================================================
 \section{Pestaña 1 · Sesión y sala}
@@ -723,9 +862,15 @@ Con \campo{Quién reproduce} = \arch{tarjeta}:
       \item obtiene una respuesta al impulso de cada uno de los 4 barridos (y los armónicos de distorsión);
       \item alinea las 4 por el sonido directo y las promedia; comprueba que el promedio no altera la
             respuesta (ISO 3382-2 §5.3.2);
-      \item calcula por octavas, de 125 Hz a 8 kHz: EDT, T20, T30, C50, C80, D50, Ts, DRR y rango dinámico.
+      \item calcula por octavas, de 125 Hz a 8 kHz: EDT, T20, T30, C50, C80, D50, Ts, DRR y rango dinámico;
+            y además en banda ancha y en tercios de octava (100 Hz–8 kHz), con el T60 de Karjalainen;
+      \item valida la toma: coherencia entre los 4 barridos y SNR por banda, desfases entre barridos
+            antes y después de alinear, error de los marcadores, muestras recortadas y armónicos 2.º a 5.º;
+            guarda las respuestas de cada barrido (\arch{.rirs.npy}) para la pestaña 5b.
     \end{enumerate}
-  \item Muestra si la toma es válida y por qué.
+  \item Muestra el estado de la toma y por qué: \textcolor{verde}{\textbf{Válida}} (todo bien),
+        \textcolor{ambar}{\textbf{Revisar}} (falla un aviso: se usa, pero mírala en la 5b) o
+        \textcolor{rojo}{\textbf{Repetir}} (falla una comprobación grave: no entra en los resultados).
 \end{enumerate}
 
 Con \campo{Quién reproduce} = \arch{dispositivo} («solo grabar»):
@@ -971,7 +1116,9 @@ y el informe de ensayo.
 \begin{enumerate}
   \item Elige la \campo{Medida} (A1 para los resultados ISO).
   \item Pulsa \boton{Procesar todas las tomas}. Procesa las que falten (puede tardar un minuto) y
-        descarta las no válidas y las marcadas como descartadas.
+        descarta las que están en \textcolor{rojo}{\textbf{Repetir}} y las marcadas como descartadas.
+        Las tomas en \textcolor{ambar}{\textbf{Revisar}} \emph{sí} entran: si tras mirarlas en la 5b no
+        convencen, descártalas a mano. Las tomas de voz (V1) no entran nunca.
   \item «Combinaciones válidas: N — tomas por combinación: …». Comprueba que N es el del plan.
 \end{enumerate}
 
@@ -1012,6 +1159,7 @@ Revisa a mano los apartados que el programa no puede saber (plano, fuente usada 
 
 Muestra \arch{docs/PROTOCOLO.md} y las hojas de campo:
 \begin{itemize}
+  \item \arch{00_sesion_prueba.md}: sesión de prueba antes de las medidas reales (sección~\ref{sec:prueba}).
   \item \arch{01_preparacion_sesion.md}: sala, cadena, calibración y comprobación previa.
   \item \arch{02_medida_A_sala.md}: plan y tomas de A1 y A2.
   \item \arch{03_medidas_dispositivo.md}: L1, L2, D, B, C y V1.
