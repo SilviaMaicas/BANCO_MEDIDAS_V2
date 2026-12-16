@@ -129,6 +129,12 @@ def promediar_alineado(rirs: list[np.ndarray], fs: int = 48000,
     primera RIR (ventana de Hann), para que la cola no sesgue el desfase
     fraccionario. Con un único reloj (deriva corregida) el desfase es ~0.
     """
+    return np.mean(alinear(rirs, fs, semiventana_s), axis=0)
+
+
+def desfases(rirs: list[np.ndarray], fs: int = 48000, semiventana_s: float = 0.0025) -> list[float]:
+    """Retardo fraccionario (muestras) de cada RIR respecto a la primera, medido
+    por correlación en ±``semiventana_s`` alrededor del directo."""
     from .deriva import _pico_parabolico
 
     ref = rirs[0]
@@ -138,14 +144,18 @@ def promediar_alineado(rirs: list[np.ndarray], fs: int = 48000,
     lo, hi = max(ipk - w, 0), min(ipk + w, n)
     win = np.hanning(hi - lo)
     seg_ref = ref[lo:hi] * win
-    acum = ref.copy()
+    out = [0.0]
     for r in rirs[1:]:
         seg = r[lo:hi] * win
-        m = len(seg)
         c = np.correlate(seg_ref, seg, mode="full")  # retardo de r respecto a ref
-        d = _pico_parabolico(c) - (m - 1)
-        acum += _desplazar_fraccional(r, -d) if abs(d) > 1e-3 else r
-    return acum / len(rirs)
+        out.append(float(_pico_parabolico(c) - (len(seg) - 1)))
+    return out
+
+
+def alinear(rirs: list[np.ndarray], fs: int = 48000, semiventana_s: float = 0.0025) -> list[np.ndarray]:
+    """Las RIR desplazadas para que su directo coincida con el de la primera."""
+    return [r if abs(d) <= 1e-3 else _desplazar_fraccional(r, -d)
+            for r, d in zip(rirs, desfases(rirs, fs, semiventana_s))]
 
 
 def diferencia_entre_tomas(rirs: list[np.ndarray], fs: int) -> np.ndarray:

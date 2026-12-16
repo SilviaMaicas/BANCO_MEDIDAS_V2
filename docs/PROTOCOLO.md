@@ -355,6 +355,17 @@ Con cada altavoz, reproducir en la sala real el corpus de voz (el mismo para tod
 - **Las grabaciones no se suben a git.** Se guardan en el almacenamiento del laboratorio; en git queda solo el código y los resultados resumidos.
 - **Tiempo estimado** ([VAP] §10.6): A1 en ingeniería (8 combinaciones × 3 orientaciones × 1–3 tomas) más A2, B, C y D suman unas 150 tomas. Es una jornada con montaje o dos medias jornadas. Conviene hacer A en una sola sesión, porque depende de la sala y no del dispositivo.
 
+### 6 bis. Validación de la señal y calidad de la medida
+
+Cada toma se valida antes de usar sus parámetros (especificación en [`VALIDACION.md`](VALIDACION.md); pestaña 5b de la web):
+
+- **Coherencia** γ² por tercio entre los 4 barridos, usados como realizaciones tras corregir la deriva, y la SNR que se deduce de ella. Detecta ruido y variación temporal de la sala, que el rango dinámico no ve.
+- **Sincronización:** deriva, marcador central y desfase residual entre barridos.
+- **Recorte, nivel y distorsión armónica.**
+- **Repetibilidad** entre barridos y entre tomas de la misma combinación: < 0,5 dB por octava ([VAP] §11.3) y T20 ≤ 1 JND, con al menos 3 tomas por posición ([VAP] §10).
+
+Resultado: **Válida**, **Revisar** (falla un aviso) o **Repetir** (falla una comprobación grave). Los umbrales de coherencia y de desfase son provisionales y se calibrarán con las primeras sesiones reales.
+
 ---
 
 ## 7. Criterios de aceptación de la simulación ([3382-1] tabla A.1; [VAP] §5.3)

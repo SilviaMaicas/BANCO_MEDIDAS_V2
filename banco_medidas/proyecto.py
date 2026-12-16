@@ -24,6 +24,8 @@ from .deconv import procesar_grabacion
 from .informe import promediar
 from .iso3382 import a_diccionario, analizar, analizar_banda_ancha, analizar_tercios
 from .senal import ArchivoMedida, archivo_medida, reconstruir
+from .validacion import comprobaciones as comprobaciones_validacion
+from .validacion import estado, repetibilidad_tomas, validar
 from .voz import ArchivoVoz, archivo_voz, desde_descripcion, procesar_voz
 
 SUBCARPETAS = ("senal", "calibracion", "tomas", "omnimic", "resultados")
@@ -171,6 +173,8 @@ class Sesion:
         bandas_barridos = [analizar(r, fs) for r in res.rirs]
         ver = verificar_promediado(res, bandas, bandas_barridos)
         comp = comprobar(x, res, bandas, meta.get("medida", "A1"), ver)
+        val = validar(res, x)
+        comp += comprobaciones_validacion(val)
         np.save(self.ruta("tomas", nombre + ".rir.npy"), res.rir_media.astype(np.float32))
         salida = {
             "nombre": nombre,
@@ -183,7 +187,9 @@ class Sesion:
             "tercios": a_diccionario(analizar_tercios(res.rir_media, fs)),
             "parametros_por_barrido": [a_diccionario(b) for b in bandas_barridos],
             "verificacion_promedio": ver,
+            "validacion": val,
             "comprobaciones": [asdict(c) for c in comp],
+            "estado": estado(comp),
             "valida": toma_valida(comp),
         }
         with open(cache, "w", encoding="utf-8") as f:
@@ -207,10 +213,27 @@ class Sesion:
             comp = [Comprobacion("Marcadores", str(e), False, "se encuentran los dos marcadores")]
             ppm = None
         salida = {"nombre": nombre, "fs": fs, "tipo": "voz", "ppm": ppm, "parametros": {},
-                  "comprobaciones": [asdict(c) for c in comp], "valida": toma_valida(comp)}
+                  "comprobaciones": [asdict(c) for c in comp], "estado": estado(comp),
+                  "valida": toma_valida(comp)}
         with open(cache, "w", encoding="utf-8") as f:
             json.dump(salida, f, indent=2, ensure_ascii=False, default=_json_default)
         return salida
+
+    def repetibilidad(self, nombre: str) -> dict:
+        """Compara la toma con sus repeticiones (misma medida, fuente, posiciones y
+        orientación), sin las descartadas ni las que hay que repetir."""
+        meta = self.cargar(os.path.join("tomas", nombre + ".json"), {})
+        clave = lambda t: (t["medida"], t["fuente"], t["pos_fuente"], t["pos_mic"], int(t["orientacion"]))  # noqa: E731
+        rirs, params, fs = {}, {}, self.fs
+        for t in self.tomas(meta.get("medida")):
+            if clave(t) != clave(meta):
+                continue
+            n = os.path.basename(t["_ruta_json"])[:-5]
+            r = self.procesar_toma(n)
+            if not r["valida"] or r.get("tipo") == "voz":
+                continue
+            rirs[n], params[n] = self.rir(n), r["parametros"]
+        return repetibilidad_tomas(rirs, params, fs)
 
     def rir(self, nombre: str) -> np.ndarray:
         return np.load(self.ruta("tomas", nombre + ".rir.npy"))

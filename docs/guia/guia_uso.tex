@@ -41,6 +41,7 @@
 \newunicodechar{³}{\textthreesuperior}
 \newunicodechar{²}{\texttwosuperior}
 \newunicodechar{▶}{\ensuremath{\blacktriangleright}}
+\newunicodechar{γ}{\ensuremath{\gamma}}
 
 % ---------------------------------------------------------------- estilo
 \definecolor{azul}{RGB}{31,78,121}
@@ -248,7 +249,8 @@ Deriva de reloj & Diferencia de velocidad entre el reloj de la tarjeta que repro
 RIR & Respuesta al impulso de la sala (\emph{room impulse response}). \\
 Modo simulado & Modo de práctica: en vez de grabar, el programa genera una grabación sintética. Las
   tomas simuladas llevan \arch{"ruta_captura": "simulado"} en su JSON. \\
-Toma válida & Toma que supera todas las comprobaciones graves (marca roja \texttt{X} si no). \\
+Toma válida & Toma que supera todas las comprobaciones graves. Estados: Válida, Revisar (falla un aviso) y
+  Repetir (falla una grave). \\
 Toma descartada & Toma que se ha marcado como no válida a mano. No se borra; deja de contar. \\
 d\textsubscript{min} & Distancia mínima entre fuente y micrófono en A1, ISO 3382-2 ec.~(1):
   $d_{\min} = 2\sqrt{V/(c\,\hat T)}$. \\
@@ -423,6 +425,7 @@ Resumen del orden de trabajo. Cada paso se explica en la pestaña correspondient
         ganancia de entrada}.
   \item \pest{5 · Captura}: una toma de prueba para ajustar el nivel; después todas las tomas del plan
         (2 fuentes × 3 micrófonos × 3 orientaciones en ingeniería), repitiendo las que salgan en rojo.
+  \item \pest{5b · Validación de la medida}: revisar las tomas en ámbar y la repetibilidad entre tomas.
   \item Medidas A2, B, C, D, V1 si tocan en la sesión (misma pestaña, otra \campo{Medida}).
   \item \pest{6 · Importar OmniMic}: si se han hecho medidas con el software de OmniMic.
   \item \pest{7 · Resultados e informe}: procesar, revisar e informe.
@@ -797,7 +800,13 @@ tablas del plan), comprueba:
 Debajo aparece el nombre con el que se guardará la toma. \textbf{Léelo antes de medir.}
 
 \subsection{Resultado de la toma}
-\paragraph{Mensaje principal.} Verde «Toma válida» o rojo «Toma NO válida: repetir (no se corrige)».
+\paragraph{Mensaje principal.} Uno de tres estados:
+\begin{itemize}
+  \item verde \textbf{Válida}: cumple todas las comprobaciones;
+  \item ámbar \textbf{Revisar}: falla algún aviso; la toma vale, pero mira el detalle en la pestaña
+        \pest{5b · Validación de la medida};
+  \item rojo \textbf{Repetir}: falla una comprobación grave.
+\end{itemize}
 Una toma mala \textbf{se repite}; nunca se arregla después.
 
 \paragraph{Tabla de comprobaciones.} Cada fila tiene una marca: verde (bien), roja (grave: invalida la
@@ -821,6 +830,10 @@ Promedio sin alterar el directo & ≤ 0,5 dB en los primeros 80 ms & Igual que l
 Rango dinámico por banda & ≥ 45 dB (250 Hz–4 kHz), ≥ 35 dB (125 Hz, 8 kHz) & Poca señal o mucho ruido:
   sube el volumen del amplificador (sin recortar), reduce el ruido. En 125 Hz y 8 kHz es solo aviso. \\
 2.º armónico & ≥ 40 dB por debajo & La fuente distorsiona: baja el volumen. Aviso (no grave) en D y L2. \\
+Muestras recortadas & ninguna a fondo de escala & Como «Recorte», pero cuenta las muestras saturadas. \\
+Coherencia entre barridos (aviso) & γ² ≥ 0,999 por tercio, 125 Hz–4 kHz (provisional) & Ruido, o la sala
+  cambió entre barridos (aire acondicionado, puerta, alguien se movió). Ver pestaña 5b. \\
+Desfase entre barridos (aviso) & ≤ 0,5 muestras & La deriva no es constante. Igual que «Deriva constante». \\
 \bottomrule
 \end{longtable}
 
@@ -844,6 +857,52 @@ tienen toma. Sirve para no dejarse ninguna.
         casilla. En la primera combinación, 3 tomas para comprobar la repetibilidad.
   \item A2, B, C, D: al menos 3 tomas por posición (documento de VAP-SIM §10).
 \end{itemize}
+
+% ================================================================
+\section{Pestaña 5b · Validación de la medida}\label{sec:validacion}
+
+\textbf{Para qué sirve:} decidir si una toma es fiable \emph{antes} de usar sus parámetros. Responde a
+dos preguntas: ¿la grabación es una respuesta razonable al barrido que se envió?, y ¿es reproducible?
+La especificación completa está en \arch{docs/VALIDACION.md}.
+
+\begin{nota}
+Una coherencia alta dice que la grabación guarda una relación lineal y estable con el barrido; no dice
+que la sala esté bien simulada. Calidad de la señal y calidad acústica son cosas distintas.
+\end{nota}
+
+\begin{enumerate}
+  \item \campo{Resumen de todas las tomas} (desplegable): el estado de cada una.
+  \item \campo{Toma}: elige la toma (por defecto, la última medida).
+  \item Arriba, el estado y cuatro cifras: coherencia mínima, SNR coherente mínima, recorte y
+        repetibilidad entre tomas (\emph{Pendiente} si todavía no hay al menos 2 tomas de la misma
+        combinación).
+\end{enumerate}
+
+\paragraph{1 · Coherencia y relación señal-ruido.} A la izquierda, la coherencia γ² por tercio de octava
+entre los 4 barridos. Vale 1 si los cuatro dieron la misma respuesta. Baja si hay ruido o si la sala ha
+cambiado entre barridos (corrientes de aire, temperatura, alguien que se mueve). Es lo que la
+comprobación de rango dinámico no ve. A la derecha, la SNR deducida de la coherencia y el rango dinámico
+de Lundeby por octava, con la línea de 45 dB que necesita T30. El umbral de coherencia (0,999) es
+\textbf{provisional}: hay que ajustarlo con las primeras medidas reales.
+
+\paragraph{2 · Sincronización.} Deriva de reloj (ppm), error del marcador central (< 0,5 muestras: la
+deriva es constante) y desfase entre barridos tras la corrección (debería ser casi 0). Con OmniMic no hay
+loopback: la sincronización se comprueba así.
+
+\paragraph{3 · Recorte y distorsión.} Pico, muestras a fondo de escala y racha más larga; nivel de los
+armónicos 2.º a 5.º respecto a la respuesta lineal.
+
+\paragraph{4 · Repetibilidad.} Entre los barridos de la toma (< 0,5 dB por octava) y entre las tomas
+válidas de la misma combinación (misma medida, fuente, posiciones y orientación): diferencia de nivel
+por octava (< 0,5 dB) y dispersión de T20 (≤ 1 JND). El documento de VAP-SIM pide al menos 3 tomas por
+posición.
+
+\paragraph{5 · Todas las comprobaciones.} La tabla de la pestaña 5 más las de repetibilidad entre tomas.
+
+\begin{consejo}
+Si una toma sale en \emph{Revisar} por coherencia, mira en qué bandas: si solo cae en agudos, es típico de
+corrientes de aire; afecta más a C50 y D50 en esas bandas que a T30. Repite si puedes quitar la causa.
+\end{consejo}
 
 % ================================================================
 \section{Pestaña 6 · Importar OmniMic}

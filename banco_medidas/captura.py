@@ -199,13 +199,18 @@ def simular_solo_grabar(senal: np.ndarray, fs: int, duracion_s: float, espera_s:
 
 
 def simular(senal: np.ndarray, fs: int, T60: float = 0.5, ppm: float = 60.0,
-            snr_db: float = 50.0, distancia: float = 1.5, semilla: int = 0) -> np.ndarray:
-    """Grabación sintética: sala exponencial + deriva + ruido (modo demostración)."""
+            snr_db: float = 50.0, distancia: float = 1.5, semilla: int = 0,
+            semilla_ruido: int | None = None) -> np.ndarray:
+    """Grabación sintética: sala exponencial + deriva + ruido (modo demostración).
+
+    ``semilla`` fija la sala (la misma posición da la misma RIR) y
+    ``semilla_ruido`` el ruido de fondo (cambia entre tomas repetidas)."""
     from scipy import signal as sg
 
     from .deriva import simular_deriva
 
     rng = np.random.default_rng(semilla)
+    rng_ruido = rng if semilla_ruido is None else np.random.default_rng(semilla_ruido)
     n = int(1.5 * T60 * fs) + fs // 10
     t = np.arange(n) / fs
     retardo = int(distancia / 343 * fs)
@@ -216,6 +221,6 @@ def simular(senal: np.ndarray, fs: int, T60: float = 0.5, ppm: float = 60.0,
     rir[retardo:] += cola
     y = sg.fftconvolve(senal, rir)
     y = simular_deriva(y, ppm, retardo=int(0.7 * fs))
-    y += np.std(y) * 10 ** (-snr_db / 20) * rng.standard_normal(len(y))
+    y += np.std(y) * 10 ** (-snr_db / 20) * rng_ruido.standard_normal(len(y))
     y *= 10 ** (-9 / 20) / np.max(np.abs(y))  # pico a −9 dBFS, como en una toma bien ajustada
     return np.stack([y, y], axis=1).astype(np.float32)

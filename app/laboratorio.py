@@ -564,10 +564,14 @@ def pagina_captura():
                 "audio y no uses Bluetooth.")
     if st.button("▶ Medir", type="primary"):
         with st.spinner(f"Grabando ~{dur:.0f} s. Silencio en la sala…"):
+            # simulado: la sala depende de la posición; el ruido, de la toma
+            import zlib
+            sem = zlib.crc32(f"{medida}|{fuente}|{pf}|{pm}|{orient}".encode())
             if simulado and reproduce == "dispositivo":
-                g = captura.simular_solo_grabar(senal, fs, dur, T60=sala.T_est, semilla=toma_n)
+                g = captura.simular_solo_grabar(senal, fs, dur, T60=sala.T_est, semilla=sem,
+                                                semilla_ruido=toma_n)
             elif simulado:
-                g = captura.simular(senal, fs, T60=sala.T_est, semilla=toma_n)
+                g = captura.simular(senal, fs, T60=sala.T_est, semilla=sem, semilla_ruido=toma_n)
             else:
                 try:
                     if reproduce == "dispositivo":
@@ -668,9 +672,11 @@ def _resultado(s):
         st.error(f"No se ha podido procesar {ultima}: {e}")
         return
     st.subheader(f"Resultado de {ultima}")
-    (st.success if r["valida"] else st.error)(
-        "Toma válida" if r["valida"] else "Toma NO válida: repetir (no se corrige)")
+    mostrar_estado(r)
     mostrar_comprobaciones(r["comprobaciones"])
+    if r.get("tipo") != "voz":
+        st.caption("Coherencia, SNR por banda, sincronización y repetibilidad entre tomas: pestaña "
+                   "«5b · Validación de la medida».")
     if r.get("tipo") == "voz":
         if os.path.exists(s.ruta("tomas", ultima + ".voz.wav")):
             st.markdown("**Voz grabada, con la deriva corregida y alineada con la original:**")
@@ -687,6 +693,148 @@ def _resultado(s):
         m["descartada"] = True
         json.dump(m, open(ruta, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
         st.info("Descartada; graba otra toma.")
+
+
+def mostrar_estado(r: dict):
+    """Válida / Revisar / Repetir (ver banco_medidas.validacion.estado)."""
+    e = r.get("estado") or ("valida" if r["valida"] else "repetir")
+    if e == "valida":
+        st.success("✅ Válida: cumple todas las comprobaciones.")
+    elif e == "revisar":
+        st.warning("⚠️ Revisar: la toma vale, pero hay avisos que pueden afectar a algunos resultados "
+                   "(mira la pestaña «Validación de la medida»).")
+    else:
+        st.error("❌ Repetir: falla una comprobación grave. Una toma mala se repite, no se corrige.")
+
+
+def _fig_coherencia(val: dict, bandas_lundeby: dict):
+    import matplotlib.pyplot as plt
+
+    from banco_medidas.validacion import UMBRALES
+
+    coh = {int(k): v for k, v in val["coherencia"]["bandas"].items()}
+    snr = {int(k): v for k, v in val["coherencia"]["snr_db"].items()}
+    fig, ax = plt.subplots(1, 2, figsize=(11, 3.4))
+    f = sorted(coh)
+    ax[0].semilogx(f, [coh[k] for k in f], "o-", ms=4)
+    ax[0].axhline(UMBRALES["coherencia_min"], color="tab:orange", ls="--", lw=1,
+                  label=f"umbral provisional {UMBRALES['coherencia_min']}")
+    ax[0].axvspan(125 / 2 ** (1 / 6), 4000 * 2 ** (1 / 6), color="0.92", zorder=-1, label="alcance ISO")
+    ax[0].set_ylim(max(0.0, min(min(coh.values()) - 0.02, 0.98)), 1.001)
+    ax[0].set_xlabel("Frecuencia (Hz, tercios)")
+    ax[0].set_ylabel("γ²")
+    ax[0].set_title(f"Coherencia entre los {val['coherencia']['K']} barridos")
+    ax[0].legend(fontsize=8, loc="lower left")
+    ax[1].semilogx(f, [min(snr[k], 120) for k in f], "o-", ms=4, label="SNR coherente (por barrido)")
+    fo = sorted(bandas_lundeby)
+    ax[1].semilogx(fo, [bandas_lundeby[k] for k in fo], "s--", ms=5, label="rango dinámico (Lundeby, media)")
+    ax[1].axhline(45, color="tab:red", ls=":", lw=1, label="45 dB (T30)")
+    ax[1].set_xlabel("Frecuencia (Hz)")
+    ax[1].set_ylabel("dB")
+    ax[1].set_title("Relación señal-ruido")
+    ax[1].legend(fontsize=8)
+    for a in ax:
+        a.grid(alpha=0.3, which="both")
+    fig.tight_layout()
+    return fig
+
+
+def pagina_validacion():
+    st.header("Validación de la señal y calidad de la medida")
+    st.caption("Antes de dar por buenos los parámetros acústicos: ¿la grabación es una respuesta razonable al "
+               "barrido que se envió, y es reproducible? Una coherencia alta dice que la medida guarda una "
+               "relación lineal y estable con su excitación; no dice nada de si la sala está bien simulada.")
+    s = sesion_activa()
+    if not s:
+        st.warning("Abre o crea una sesión primero.")
+        return
+    tomas = [t for t in s.tomas(incluir_descartadas=True)]
+    if not tomas:
+        st.info("Todavía no hay tomas en esta sesión.")
+        return
+    nombres = [os.path.basename(t["_ruta_json"])[:-5] for t in tomas]
+    with st.expander("Resumen de todas las tomas", expanded=False):
+        filas = []
+        for n, t in zip(nombres, tomas):
+            r = s.procesar_toma(n)
+            e = r.get("estado") or ("valida" if r["valida"] else "repetir")
+            filas.append({"Toma": n, "Estado": {"valida": "✅ Válida", "revisar": "⚠️ Revisar",
+                                                 "repetir": "❌ Repetir"}[e],
+                          "Descartada": "sí" if t.get("descartada") else ""})
+        st.dataframe(filas, hide_index=True, use_container_width=True)
+    ultima = st.session_state.get("ultima")
+    nombre = st.selectbox("Toma", nombres, index=nombres.index(ultima) if ultima in nombres else len(nombres) - 1)
+    r = s.procesar_toma(nombre)
+    if r.get("tipo") != "voz" and "validacion" not in r:
+        r = s.procesar_toma(nombre, forzar=True)   # caché anterior a la validación
+    mostrar_estado(r)
+    if r.get("tipo") == "voz":
+        mostrar_comprobaciones(r["comprobaciones"])
+        st.caption("Las tomas V1 (voz) no tienen respuesta al impulso: solo se comprueban marcadores, recorte, "
+                   "nivel y deriva.")
+        return
+    val = r["validacion"]
+    rep = s.repetibilidad(nombre)
+    coh_iso = {int(k): v for k, v in val["coherencia"]["bandas"].items() if 125 <= int(k) <= 4000}
+    snr_iso = {int(k): v for k, v in val["coherencia"]["snr_db"].items() if 125 <= int(k) <= 4000}
+    rc = val["recorte"]
+    m = st.columns(4)
+    m[0].metric("Coherencia mínima (125 Hz–4 kHz)", f"{min(coh_iso.values()):.4f}" if coh_iso else "—")
+    m[1].metric("SNR coherente mínima", f"{min(snr_iso.values()):.0f} dB" if snr_iso else "—")
+    m[2].metric("Recorte", "No detectado" if rc["muestras"] == 0 else f"{rc['muestras']} muestras")
+    if rep["n"] < 2:
+        m[3].metric("Repetibilidad entre tomas", "Pendiente", help="Hacen falta al menos 2 tomas "
+                    "(VAP-SIM §10 pide 3) de la misma combinación.")
+    else:
+        d = max(b["dif_nivel_db"] for fc, b in rep["bandas"].items() if 125 <= int(fc) <= 4000)
+        m[3].metric("Repetibilidad entre tomas", f"{d:.2f} dB", help=f"{rep['n']} tomas")
+
+    lund = {int(k): b["rango_dinamico_db"] for k, b in r["parametros"].items()
+            if b.get("rango_dinamico_db") is not None}
+    st.subheader("1 · Coherencia y relación señal-ruido")
+    st.pyplot(_fig_coherencia(val, lund))
+    st.caption(f"Coherencia calculada con los {val['coherencia']['K']} barridos como realizaciones, tras "
+               "corregir la deriva y alinear por el directo, sobre la RIR desde el directo hasta el corte de "
+               f"Lundeby ({val['coherencia']['ventana_s']:.2f} s). La SNR coherente sale de la coherencia; el "
+               "rango dinámico, del ruido de fondo de Lundeby. Los umbrales de coherencia son provisionales: hay "
+               "que calibrarlos con medidas reales.")
+    st.subheader("2 · Sincronización")
+    sy = val["sincronizacion"]
+    c = st.columns(3)
+    c[0].metric("Deriva de reloj", f"{sy['ppm']:+.2f} ppm" if sy["ppm"] is not None else "—")
+    c[1].metric("Marcador central", f"{sy['residuo_central']:.3f} muestras"
+                if sy["residuo_central"] is not None else "—", help="< 0,5 muestras: deriva constante")
+    c[2].metric("Desfase máx. entre barridos", f"{max(abs(x) for x in sy['desfases_muestras']):.3f} muestras"
+                if sy["desfases_muestras"] else "—")
+    st.caption("Los tres marcadores dan la deriva entre el reloj del reproductor y el del OmniMic; con OmniMic no "
+               "hay loopback, así que la sincronización se comprueba con ellos y con el desfase residual entre "
+               "barridos (que debería ser ~0 si la deriva es constante).")
+    st.subheader("3 · Recorte y distorsión")
+    c = st.columns(3)
+    c[0].metric("Pico", f"{rc['pico_dbfs']:.1f} dBFS")
+    c[1].metric("Muestras a fondo de escala", f"{rc['muestras']} ({rc['porcentaje']:.4f} %)")
+    c[2].metric("Racha más larga", f"{rc['racha_max']} muestras")
+    if val.get("armonicos_db"):
+        st.dataframe([{"Armónico": f"{k}.º", "Nivel respecto al lineal (dB)": round(v, 1)}
+                      for k, v in sorted(val["armonicos_db"].items(), key=lambda kv: int(kv[0]))],
+                     hide_index=True)
+        st.caption("Criterio: 2.º armónico ≥ 40 dB por debajo del lineal (VAP-SIM 9.5). El barrido exponencial "
+                   "separa la distorsión antes del directo, así que no contamina la RIR, pero indica si el nivel "
+                   "es demasiado alto.")
+    st.subheader("4 · Repetibilidad")
+    rb = val.get("repetibilidad_barridos_db")
+    if rb:
+        from banco_medidas import BANDAS_OCTAVA
+        st.markdown("**Entre los barridos de esta toma** (criterio < 0,5 dB por octava, VAP-SIM 11.3)")
+        st.dataframe([{f"{int(fc)} Hz": round(v, 2) for fc, v in zip(BANDAS_OCTAVA, rb)}], hide_index=True)
+    st.markdown(f"**Entre tomas de la misma combinación** ({rep['n']} toma(s) válidas)")
+    if rep["n"] >= 2:
+        st.dataframe([{"Banda (Hz)": int(fc), "Dif. de nivel (dB)": round(b["dif_nivel_db"], 2),
+                       "Dispersión T20 (JND)": None if b["dif_T20_jnd"] is None else round(b["dif_T20_jnd"], 2)}
+                      for fc, b in rep["bandas"].items()], hide_index=True)
+    from banco_medidas.validacion import comprobaciones_repetibilidad
+    st.subheader("5 · Todas las comprobaciones")
+    mostrar_comprobaciones(r["comprobaciones"] + [c.__dict__ for c in comprobaciones_repetibilidad(rep)])
 
 
 def seccion_etc(s, d):
@@ -916,6 +1064,7 @@ PAGINAS = {
     "3 · Señal de medida": pagina_senal,
     "4 · Calibración": pagina_calibracion,
     "5 · Captura": pagina_captura,
+    "5b · Validación de la medida": pagina_validacion,
     "6 · Importar OmniMic": pagina_omnimic,
     "7 · Resultados e informe": pagina_resultados,
     "Protocolo": pagina_protocolo,
