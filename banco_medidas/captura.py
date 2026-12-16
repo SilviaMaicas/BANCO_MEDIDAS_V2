@@ -168,6 +168,36 @@ def grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int = 
     return x
 
 
+def reproducir(senal: np.ndarray, fs: int, dispositivo_salida: int, exclusivo: bool = True,
+               canales_salida: int = 2) -> None:
+    """Solo reproduce (C1/C2: graba el propio dispositivo bajo prueba)."""
+    import sounddevice as sd
+
+    d = dispositivos()[dispositivo_salida]
+    ch = max(1, min(canales_salida, d["salidas"]))
+    x = np.repeat(np.asarray(senal, np.float32)[:, None], ch, axis=1)
+    try:
+        sd.play(x, samplerate=fs, device=dispositivo_salida, extra_settings=_extra(d["api"], exclusivo))
+        sd.wait()
+    except sd.PortAudioError as e:
+        raise _explicar(e, "reproducir", d) from e
+
+
+def simular_solo_grabar(senal: np.ndarray, fs: int, duracion_s: float, espera_s: float = 3.0,
+                        **kw) -> np.ndarray:
+    """Como ``simular``, pero la reproducción empieza ``espera_s`` después de
+    arrancar la grabación (alguien pulsa «play» en el dispositivo)."""
+    y = simular(senal, fs, **kw)
+    n = int(duracion_s * fs)
+    out = np.zeros((n, y.shape[1]), np.float32)
+    i0 = int(espera_s * fs)
+    m = min(len(y), n - i0)
+    out[i0:i0 + m] = y[:m]
+    rng = np.random.default_rng(kw.get("semilla", 0))
+    out += (10 ** (-70 / 20) * rng.standard_normal(out.shape)).astype(np.float32)
+    return out
+
+
 def simular(senal: np.ndarray, fs: int, T60: float = 0.5, ppm: float = 60.0,
             snr_db: float = 50.0, distancia: float = 1.5, semilla: int = 0) -> np.ndarray:
     """Grabación sintética: sala exponencial + deriva + ruido (modo demostración)."""

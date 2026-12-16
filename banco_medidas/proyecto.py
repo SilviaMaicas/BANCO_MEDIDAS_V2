@@ -19,11 +19,12 @@ from dataclasses import asdict
 import numpy as np
 
 from . import BANDAS_OCTAVA
-from .calidad import comprobar, toma_valida, verificar_promediado
+from .calidad import Comprobacion, comprobar, comprobar_voz, toma_valida, verificar_promediado
 from .deconv import procesar_grabacion
 from .informe import promediar
 from .iso3382 import a_diccionario, analizar
 from .senal import ArchivoMedida, archivo_medida, reconstruir
+from .voz import ArchivoVoz, archivo_voz, desde_descripcion, procesar_voz
 
 SUBCARPETAS = ("senal", "calibracion", "tomas", "omnimic", "resultados")
 
@@ -86,7 +87,58 @@ class Sesion:
         am.guardar(self.ruta("senal", "medida_v1.wav"))
         return am
 
+    @property
+    def fs(self) -> int:
+        return int((self.cargar("sesion.json") or {}).get("fs", 48000))
+
+    # ---------------------------------------------------------------- voz (V1)
+    def crear_voz(self, nombre: str, voz: np.ndarray, fs_original: int) -> ArchivoVoz:
+        """Genera ``senal/voz_<nombre>.wav`` (corpus + marcadores) a la fs de la sesión."""
+        from scipy.signal import resample_poly
+
+        from .metadatos import CAMPO
+
+        if not CAMPO.match(nombre):
+            raise ValueError("El nombre del corpus solo puede llevar letras sin tilde, números y guiones")
+        voz = np.asarray(voz, float)
+        if voz.ndim > 1:
+            voz = voz.mean(axis=1)
+        if fs_original != self.fs:
+            g = np.gcd(int(fs_original), self.fs)
+            voz = resample_poly(voz, self.fs // g, int(fs_original) // g)
+        av = archivo_voz(voz, self.fs, nombre)
+        os.makedirs(self.ruta("senal"), exist_ok=True)
+        av.guardar(self.ruta("senal", f"voz_{nombre}.wav"))
+        return av
+
+    def voces(self) -> list[str]:
+        d = self.ruta("senal")
+        if not os.path.isdir(d):
+            return []
+        return sorted(n[4:-5] for n in os.listdir(d) if n.startswith("voz_") and n.endswith(".json"))
+
+    def archivo_voz(self, nombre: str) -> ArchivoVoz:
+        import soundfile as sf
+
+        x, _ = sf.read(self.ruta("senal", f"voz_{nombre}.wav"))
+        return desde_descripcion(x, self.cargar(os.path.join("senal", f"voz_{nombre}.json")))
+
     # ---------------------------------------------------------------- tomas
+    def importar_toma(self, nombre: str, grabacion: np.ndarray, fs_original: int, meta: dict) -> str:
+        """Guarda como toma una grabación hecha por otro aparato (micrófono MEMS del
+        dispositivo en C1/C2). Si su fs no es la de la sesión, se remuestrea y se
+        anota ``fs_original`` (la deriva de reloj se corrige después igual)."""
+        from scipy.signal import resample_poly
+
+        x = np.asarray(grabacion, np.float32)
+        if x.ndim == 1:
+            x = x[:, None]
+        if int(fs_original) != self.fs:
+            g = np.gcd(int(fs_original), self.fs)
+            x = resample_poly(x, self.fs // g, int(fs_original) // g, axis=0).astype(np.float32)
+        meta = {**meta, "fs_original": int(fs_original)}
+        return self.guardar_toma(nombre, x, self.fs, meta)
+
     def guardar_toma(self, nombre: str, grabacion: np.ndarray, fs: int, meta: dict) -> str:
         import soundfile as sf
 
@@ -107,6 +159,9 @@ class Sesion:
                 return json.load(f)
         x, fs = sf.read(self.ruta("tomas", nombre + ".wav"), always_2d=True)
         y = x[:, min(canal, x.shape[1] - 1)]
+        meta = self.cargar(os.path.join("tomas", nombre + ".json"), {})
+        if meta.get("medida") == "V1":
+            return self._procesar_voz(nombre, x, y, fs, meta, cache)
         am = self.archivo_medida()
         if fs != am.fs:
             raise ValueError(f"La toma está a {fs} Hz y la señal a {am.fs} Hz")
@@ -115,7 +170,6 @@ class Sesion:
         # ISO 3382-2 §5.3.2: cada barrido por separado, para verificar el promedio
         bandas_barridos = [analizar(r, fs) for r in res.rirs]
         ver = verificar_promediado(res, bandas, bandas_barridos)
-        meta = self.cargar(os.path.join("tomas", nombre + ".json"), {})
         comp = comprobar(x, res, bandas, meta.get("medida", "A1"), ver)
         np.save(self.ruta("tomas", nombre + ".rir.npy"), res.rir_media.astype(np.float32))
         salida = {
@@ -129,6 +183,28 @@ class Sesion:
             "comprobaciones": [asdict(c) for c in comp],
             "valida": toma_valida(comp),
         }
+        with open(cache, "w", encoding="utf-8") as f:
+            json.dump(salida, f, indent=2, ensure_ascii=False, default=_json_default)
+        return salida
+
+    def _procesar_voz(self, nombre, x, y, fs, meta, cache) -> dict:
+        import soundfile as sf
+
+        voz = (meta.get("senal") or {}).get("archivo", "")
+        if not voz.startswith("voz_"):
+            raise ValueError("La toma V1 no indica qué archivo de voz se reprodujo")
+        av = self.archivo_voz(voz[4:])
+        try:
+            rv = procesar_voz(y, av)
+            comp = comprobar_voz(x, rv)
+            sf.write(self.ruta("tomas", nombre + ".voz.wav"), rv.alineada.astype(np.float32), fs,
+                     subtype="FLOAT")
+            ppm = rv.deriva.ppm
+        except ValueError as e:
+            comp = [Comprobacion("Marcadores", str(e), False, "se encuentran los dos marcadores")]
+            ppm = None
+        salida = {"nombre": nombre, "fs": fs, "tipo": "voz", "ppm": ppm, "parametros": {},
+                  "comprobaciones": [asdict(c) for c in comp], "valida": toma_valida(comp)}
         with open(cache, "w", encoding="utf-8") as f:
             json.dump(salida, f, indent=2, ensure_ascii=False, default=_json_default)
         return salida
@@ -165,7 +241,7 @@ class Sesion:
         for t in self.tomas(medida):
             nombre = os.path.basename(t["_ruta_json"])[:-5]
             r = self.procesar_toma(nombre)
-            if not r["valida"]:
+            if not r["valida"] or r.get("tipo") == "voz":
                 continue
             por_comb.setdefault(f"{t['pos_fuente']}-{t['pos_mic']}", []).append(r["parametros"])
         medias = {}

@@ -290,10 +290,11 @@ sesion & \arch{S} + 2 cifras & \arch{S01}, \arch{S02}… Se escribe en la pesta�
 medida & \arch{A1}, \arch{A2}, \arch{B}, \arch{C1}, \arch{C2}, \arch{D}, \arch{L1}, \arch{L2}, \arch{V1}
   & Se elige en la lista \campo{Medida} de la pestaña 5. \\
 fuente & texto corto & Qué emite el sonido. Ver tabla~\ref{tab:fuentes}. \\
-pos.fuente & \arch{F1}, \arch{F2}… & Se elige en \campo{Pos. fuente}; sale de la tabla de fuentes del
-  plan. \arch{Fx} = posición que no está en el plan. \\
-pos.mic & \arch{M1}, \arch{M2}… & Se elige en \campo{Pos. micrófono}; sale de la tabla de micrófonos
-  del plan. \arch{Mx} = posición que no está en el plan. \\
+pos.fuente & \arch{F1}, \arch{F2}… (ISO); \arch{FC}… (otras medidas) & Se elige en \campo{Pos. fuente};
+  sale de las tablas del plan (pestaña 2). \arch{Fx} = posición sin coordenadas en el plan. \\
+pos.mic & \arch{M1}, \arch{M2}… (ISO); \arch{MC}… (otras medidas) & Se elige en \campo{Pos. micrófono}.
+  \arch{Mx} = posición sin coordenadas. En C1/C2 el programa añade el dispositivo que grabó:
+  \arch{MC-portatil-hp}. \\
 orient & 3 cifras, en grados & \arch{000}, \arch{024}, \arch{048} (A1); \arch{000}, \arch{015},
   \arch{030}… \arch{345} en las demás. Se elige en \campo{Orientación}. \\
 toma & \arch{t} + número & Lo pone el programa: la siguiente libre para esa combinación
@@ -305,8 +306,11 @@ toma & \arch{t} + número & Lo pone el programa: la siguiente libre para esa com
 \begin{itemize}
   \item \arch{S01_A1_dodeca_F1_M3_024_t2.wav}: sesión S01, medida de sala normalizada, dodecaedro en F1,
         micrófono en M3, dodecaedro girado 24°, segunda toma.
-  \item \arch{S03_B_portatil-hp_Fx_Mx_000_t1.wav}: altavoz del portátil HP en la sala, en la geometría
-        de la comparación, primera toma.
+  \item \arch{S03_B_portatil-hp_FC_MC_000_t1.wav}: altavoz del portátil HP en la sala, en la geometría
+        de la comparación (posiciones FC y MC del plan), primera toma.
+  \item \arch{S03_C1_refpeq_F1_MC-portatil-hp_000_t1.wav}: el micrófono del portátil HP, colocado en
+        MC, graba la fuente pequeña situada en F1.
+  \item \arch{S03_V1_portatil-hp_FC_MC_000_t1.wav}: voz reproducida por el portátil, grabada en MC.
   \item \arch{S04_D_movil-a52_Fx_Mx_090_t1.wav}: móvil sin sala, girado 90°.
 \end{itemize}
 
@@ -342,7 +346,11 @@ anota el modelo completo y el número de serie en \campo{Resto de equipos} de la
         dejas el nombre vacío, el programa los numera solo.
   \item Un asterisco (\arch{M3*}) en la sugerencia automática significa que se ha tenido que relajar la
         separación de 2 m. El asterisco no pasa al nombre del archivo.
-  \item \arch{Fx} y \arch{Mx}: posiciones fuera del plan (medidas A2, B, C, D, V1).
+  \item Posiciones de las medidas que no son ISO (A2, B, C, D, V1): se dan de alta en la segunda tabla
+        de la pestaña 2 con nombres distintos de los ISO, p.\ ej.\ \arch{FC} (dispositivo en la mesa) y
+        \arch{MC} (micrófono a 1 m). Así sus coordenadas se guardan en cada toma.
+  \item \arch{Fx} y \arch{Mx}: posición improvisada que no está en ninguna tabla. Se puede usar, pero la
+        toma queda sin coordenadas: anótalas en \campo{Incidencias}.
 \end{itemize}
 
 \subsection{Archivos exportados desde el software de OmniMic}
@@ -409,7 +417,8 @@ Resumen del orden de trabajo. Cada paso se explica en la pestaña correspondient
         humedad y equipos.
   \item \pest{2 · Plan de posiciones}: método, fuentes, micrófonos; \boton{Guardar plan} cuando diga
         «cumple». Marcar las posiciones en el suelo con cinta.
-  \item \pest{3 · Señal de medida}: comprobar la señal; si hay medida B, descargar el WAV al dispositivo.
+  \item \pest{3 · Señal de medida}: comprobar la señal; si hay medidas B, D o V1, descargar el WAV al
+        dispositivo; si hay V1, crear antes el archivo de voz.
   \item \pest{4 · Calibración}: sensibilidad y 30 s de ruido de fondo. Desde aquí, \textbf{no se toca la
         ganancia de entrada}.
   \item \pest{5 · Captura}: una toma de prueba para ajustar el nivel; después todas las tomas del plan
@@ -527,6 +536,13 @@ Son tablas editables, como una hoja de cálculo:
   \item No se aceptan coordenadas fuera de la sala. Filas sin $x$, $y$ o $z$ no cuentan (avisa).
 \end{itemize}
 
+\textbf{Posiciones de las otras medidas (A2, B, C, D, L, V1).} Más abajo hay dos tablas iguales
+(fuentes/dispositivos y micrófonos) para las posiciones que no son ISO. Vienen rellenas con el ejemplo
+del documento de VAP-SIM: \arch{FC} = (0,50; 3,00; 1,00) y \arch{MC} = (0,85; 3,00; 1,20); cámbialas por
+las de tu sala. No entran en la comprobación ISO ni en las combinaciones, pero en la pestaña 5 aparecen
+en las listas de posiciones de esas medidas y sus coordenadas se guardan en el JSON de cada toma. Los
+nombres no pueden coincidir con los del plan ISO (si coinciden, \boton{Guardar plan} se desactiva).
+
 \textbf{Sugerir posiciones de micrófono:} elige el \campo{Número de posiciones de micrófono} y pulsa el
 botón. Rellena la tabla con posiciones que cumplen d\textsubscript{min}, 2 m entre micrófonos y 1 m a
 las superficies; si no caben, relaja la separación a 1,75 m o 1,5 m y marca la posición con \arch{*}.
@@ -596,6 +612,20 @@ Total & ≈ 53,6 s & pico a −3 dBFS \\
         cada uno). Se guardan en \arch{senal/medida_v1.json}.
 \end{itemize}
 
+\subsection{Archivo de voz (medida V1)}
+\begin{enumerate}
+  \item En \campo{Corpus de voz}, sube el WAV o FLAC con las frases (cualquier frecuencia de muestreo;
+        si es estéreo se pasa a mono).
+  \item En \campo{Nombre del corpus} pon un nombre corto (letras sin tilde, números y guiones), p.\ ej.\
+        \arch{corpus1}.
+  \item Pulsa \boton{Crear archivo de voz}. Se guarda \arch{senal/voz_corpus1.wav} con esta forma:
+        1 s de silencio, marcador, 1 s, la voz, 1 s, marcador, 1 s (pico a −3 dBFS).
+  \item Despliega \arch{voz_corpus1} para escucharlo y \boton{Descargar} para copiarlo al dispositivo.
+\end{enumerate}
+Los dos marcadores permiten medir la deriva entre el reloj del dispositivo y el del OmniMic, corregirla
+y recortar la voz grabada alineada muestra a muestra con la original (para compararla con la
+auralización de VAP-SIM).
+
 \begin{nota}
 Los 2 s de silencio tras cada barrido bastan para salas con T ≤ 0,7 s. Si la sala tiene T > 1 s, hay
 que regenerar la señal con más silencio (pídelo: hoy no se puede desde la interfaz).
@@ -659,7 +689,25 @@ que habrá rango dinámico suficiente y para el modelo de ruido de VAP-SIM.
 
 \textbf{Para qué sirve:} grabar las tomas. Es la pestaña que más se usa.
 
+\subsection{Quién reproduce y quién graba}
+\begin{longtable}{>{\bfseries}p{2.2cm}p{3.0cm}p{2.9cm}p{6.2cm}}
+\toprule
+Medidas & Reproduce & Graba & Qué hace el programa \\
+\midrule
+\endhead
+A1, A2 & tarjeta (dodecaedro o fuente pequeña) & OmniMic & \boton{▶ Medir} reproduce y graba a la vez. \\
+B, D, L1, L2 & el dispositivo & OmniMic & \campo{Quién reproduce} = \arch{dispositivo}: \boton{▶ Medir}
+  \emph{solo graba}; tú pulsas play en el dispositivo. \\
+V1 & el dispositivo (archivo de voz) & OmniMic & Igual que B, con el archivo de voz elegido. \\
+C1, C2 & tarjeta (fuente pequeña) & el micrófono del dispositivo & No se usa \boton{▶ Medir}: se
+  importa la grabación del dispositivo (abajo). \\
+\bottomrule
+\end{longtable}
+\campo{Quién reproduce} se puede cambiar a mano (por ejemplo, si en B el altavoz del dispositivo se
+alimenta desde la tarjeta por cable). El valor queda en el JSON (\arch{reproduce} y \arch{receptor}).
+
 \subsection{Qué hace exactamente \boton{▶ Medir}}
+Con \campo{Quién reproduce} = \arch{tarjeta}:
 \begin{enumerate}
   \item Empieza a grabar el OmniMic.
   \item Espera 2 s y reproduce el archivo de medida (≈ 54 s) por la salida elegida.
@@ -677,8 +725,42 @@ que habrá rango dinámico suficiente y para el modelo de ruido de VAP-SIM.
   \item Muestra si la toma es válida y por qué.
 \end{enumerate}
 
+Con \campo{Quién reproduce} = \arch{dispositivo} («solo grabar»):
+\begin{enumerate}
+  \item Copia antes el archivo (\arch{medida_v1.wav}, o el de voz en V1) al dispositivo, desde la
+        pestaña 3. Desactiva mejoras de audio y ecualizadores; nada de Bluetooth.
+  \item Pulsa \boton{▶ Medir} y, \textbf{en los 5 s siguientes}, pulsa play en el dispositivo.
+  \item El programa graba la duración del archivo más 12 s de margen (≈ 66 s con el de medida) y para.
+  \item Guarda y procesa la toma igual que arriba: los marcadores encuentran dónde empezó el archivo,
+        así que no importa el momento exacto en que se pulsó play.
+\end{enumerate}
+
 Mientras tanto: \textbf{silencio en la sala}, nadie se mueve, y protección auditiva si la fuente está
 fuerte.
+
+\subsection{C1 y C2: importar la grabación del dispositivo}
+Al elegir C1 o C2 desaparece \boton{▶ Medir} y aparece la sección «Grabación hecha por el dispositivo»:
+\begin{enumerate}
+  \item En el dispositivo, abre una grabadora sin procesado (sin cancelación de ruido ni control
+        automático de ganancia; WAV si se puede) y empieza a grabar.
+  \item Reproduce \arch{medida_v1.wav} por la fuente pequeña, con otro reproductor o con el botón
+        \boton{Reproducir medida\_v1 por la tarjeta (sin grabar)}.
+  \item Para la grabación unos segundos después y pasa el archivo al PC.
+  \item Súbelo en \campo{Grabación del dispositivo} y escribe \campo{Dispositivo que grabó}
+        (p.\ ej.\ \arch{portatil-hp}).
+  \item Comprueba el nombre con el que se guardará (lleva \arch{MC-portatil-hp} en la posición del
+        micrófono) y pulsa \boton{Importar como toma}.
+\end{enumerate}
+Si el archivo no está a la frecuencia de la sesión (p.\ ej.\ 16 o 44,1 kHz), se remuestrea y se anota
+\arch{fs_original} en el JSON. Después se procesa como cualquier toma: deriva con los marcadores,
+4 barridos, promedio y parámetros. La respuesta obtenida incluye la del micrófono del dispositivo.
+
+\subsection{V1: voz}
+Elige el \campo{Archivo de voz} (creado en la pestaña 3) y mide con \campo{Quién reproduce} =
+\arch{dispositivo}. El resultado no es una respuesta al impulso: el programa busca los dos marcadores,
+corrige la deriva, recorta la voz y la guarda alineada en \arch{tomas/<nombre>.voz.wav}, que se puede
+escuchar en el resultado. Comprobaciones: marcadores encontrados, sin recorte, pico entre −18 y −6 dBFS
+(aviso) y deriva menor de 500 ppm. Las tomas V1 no entran en los resultados de sala.
 
 \subsection{Campos}
 \begin{longtable}{>{\bfseries}p{3.6cm}p{11.6cm}}
@@ -687,12 +769,15 @@ Campo & Qué poner \\
 \midrule
 \endhead
 Medida & El tipo de medida (sección~\ref{sec:medidas}). \\
-Fuente & El nombre de la fuente (tabla~\ref{tab:fuentes}). Por defecto \arch{dodeca} en las medidas A y
-  \arch{disp} en las demás: cámbialo por el nombre del dispositivo. \\
-Pos. fuente / Pos. micrófono & Las posiciones del plan, o \arch{Fx}/\arch{Mx} si no están en él. \\
+Fuente & El nombre de la fuente (tabla~\ref{tab:fuentes}). Por defecto \arch{dodeca} en las medidas A,
+  \arch{refpeq} en C y \arch{disp} en las demás: cámbialo por el nombre del dispositivo. \\
+Pos. fuente / Pos. micrófono & En A1, solo las del plan ISO. En las demás, también las de la tabla de
+  otras medidas (\arch{FC}, \arch{MC}…), o \arch{Fx}/\arch{Mx} si no están en ninguna. \\
+Quién reproduce & \arch{tarjeta} o \arch{dispositivo} (ver arriba). No aparece en C1/C2. \\
+Archivo de voz & Solo en V1. \\
 Orientación (°) & En A1: 0, 24 o 48 (marca en la base del dodecaedro). En las demás: giro del dispositivo,
   de 15 en 15°. \\
-Toma & Lo calcula el programa (no se escribe). \\
+Toma & Lo calcula el programa (no se escribe; aparece debajo). \\
 Personas en la sala & Las que haya durante esta toma. \\
 Volumen del dispositivo & En B, D, L y V1: posición del control de volumen (p.\ ej.\ «8/16», «50 \%»).
   Vacío en A1. \\
@@ -702,7 +787,8 @@ Incidencias & Cualquier cosa rara: un ruido, alguien que entró, modo exclusivo 
 
 \subsection{Recuadro «Micrófono para …»}
 Al elegir la medida aparece un recuadro con la distancia, la altura y la norma de esa medida
-(sección~\ref{sec:distancias}). Si las posiciones elegidas están en el plan, comprueba sus coordenadas:
+(sección~\ref{sec:distancias}). Si las posiciones elegidas tienen coordenadas (cualquiera de las dos
+tablas del plan), comprueba:
 \begin{itemize}
   \item En A1: distancia ≥ d\textsubscript{min}, micrófono a ≥ 1 m de la superficie más cercana, alturas
         de 1,2 y 1,5 m, y ≥ 2 m a los demás micrófonos.
@@ -866,30 +952,23 @@ Medida & Qué es & Fuente & Posiciones & Orientación \\
 \midrule
 \endhead
 A1 & Sala, posiciones normalizadas ISO 3382-2 & \arch{dodeca} & F y M del plan & 0, 24 y 48° \\
-A2 & Sala en la geometría de la comparación con VAP-SIM & \arch{refpeq} (o \arch{dodeca}) & \arch{Fx}, \arch{Mx} & 0° \\
-B & Altavoz del dispositivo en la sala & \arch{portatil-hp}… & \arch{Fx}, \arch{Mx}; también M del plan & 0° \\
-C1 & Micrófono MEMS del dispositivo, in situ & \arch{refpeq} & \arch{Fx}, \arch{Mx} & 0° \\
-C2 & Micrófono MEMS por sustitución & \arch{refpeq} & \arch{Fx}, \arch{Mx} & 0, 45, 90, 135, 180° (dispositivo) \\
-D & Altavoz del dispositivo sin sala & \arch{portatil-hp}… & \arch{Fx}, \arch{Mx} & cada 15° \\
+A2 & Sala en la geometría de la comparación con VAP-SIM & \arch{refpeq} (o \arch{dodeca}) & \arch{FC}, \arch{MC} & 0° \\
+B & Altavoz del dispositivo en la sala & \arch{portatil-hp}… & \arch{FC}, \arch{MC}; también M del plan & 0° \\
+C1 & Micrófono MEMS del dispositivo, in situ & \arch{refpeq} & F del plan, \arch{MC} (+ dispositivo) & 0° \\
+C2 & Micrófono MEMS por sustitución & \arch{refpeq} & posiciones de la tabla extra & 0, 45, 90, 135, 180° (dispositivo) \\
+D & Altavoz del dispositivo sin sala & \arch{portatil-hp}… & posiciones de la tabla extra & cada 15° \\
 L1 & Respuesta y directividad (semianecoica) & dispositivo & software OmniMic & cada 10° o menos \\
 L2 & Distorsión y compresión & dispositivo & software OmniMic & 0° \\
-V1 & Voz reproducida por el dispositivo & dispositivo & \arch{Fx}, \arch{Mx} & 0° \\
+V1 & Voz reproducida por el dispositivo & dispositivo & \arch{FC}, \arch{MC} & 0° \\
 \bottomrule
 \end{longtable}
 
-\begin{limite}
-\begin{itemize}
-  \item Las posiciones de A2, B, C, D y V1 no están en el plan: se eligen como \arch{Fx}/\arch{Mx} y sus
-        coordenadas \textbf{no} se guardan solas en el JSON de la toma. Anótalas en \campo{Incidencias}
-        («F=(0,50; 3,00; 1,00) M=(0,85; 3,00; 1,20)») y en la hoja de campo.
-  \item En B, el sonido sale del dispositivo, pero \boton{▶ Medir} siempre reproduce también por la salida
-        elegida: elige una salida que no esté conectada a nada (o baja su volumen a cero) y arranca la
-        reproducción en el dispositivo justo después de pulsar el botón (hay 2 s de margen; la toma dura
-        ≈ 58 s, así que el archivo tiene que acabar antes).
-  \item C1, C2 (grabación del propio dispositivo) y V1 (corpus de voz) todavía no tienen su flujo en la
-        interfaz: el programa solo graba el OmniMic con el archivo de medida.
-\end{itemize}
-\end{limite}
+\begin{consejo}
+Antes de medir A2, B, C, D o V1, da de alta sus posiciones en la tabla de otras medidas de la pestaña 2
+(\arch{FC}, \arch{MC}…): así cada toma guarda sus coordenadas y el recuadro de la pestaña 5 comprueba
+la distancia. En B, D, L y V1 reproduce el dispositivo («solo grabar»); en C1 y C2 graba el dispositivo
+y la toma se importa.
+\end{consejo}
 
 % ================================================================
 \section{Distancia del micrófono en cada medida}\label{sec:distancias}

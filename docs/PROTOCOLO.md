@@ -164,6 +164,8 @@ Solo A1 es una medida ISO 3382. En las demás, la distancia la fija el documento
 | L2 | Campo cercano, sin pasar de unos 120 dB SPL en el OmniMic V2 | la del eje del altavoz | [OM] *Compression Testing*; por confirmar con IEC 60268-21 |
 | V1 | En la posición del micrófono de la comparación (como B) | 1,2 m | [TFG] fase 4 |
 
+Las posiciones de estas medidas (por ejemplo `FC` = dispositivo en la mesa y `MC` = micrófono de la comparación) se dan de alta en la segunda tabla de la página 2 («Posiciones de las otras medidas»). Se guardan en `plan.json` como `fuentes_extra` y `microfonos_extra`, no entran en la verificación ISO y sus coordenadas pasan al JSON de cada toma. A1 solo admite las posiciones del plan ISO.
+
 ### 2.3 Incertidumbre prevista
 
 Con la respuesta impulsiva integrada, la incertidumbre equivale a promediar n = 10 decrecimientos de ruido interrumpido por posición ([3382-2] §7.2 y A.3). Por la ec. (A.4):
@@ -319,12 +321,12 @@ Dispositivo sobre un pie en el centro de la sala, a media altura (1,35 m). En un
 3. Volumen:
    - el mismo que en la grabación original. Si no se conoce, ajustarlo para obtener `playback_spl_db` (66 dB SPL de voz a 1 m) con la sensibilidad calibrada y anotar la posición del control;
    - además, una toma 6 dB más alta y otra 6 dB más baja.
-4. Copiar el WAV de medida al dispositivo y reproducirlo sin remuestreo ni normalización (en Linux, `aplay -D hw:…`). **Arrancar la grabación en la web antes** de reproducir: la captura empieza 2 s antes y termina 2 s después. En este caso, sin salida por la interfaz.
+4. Copiar el WAV de medida al dispositivo y reproducirlo sin remuestreo ni normalización (en Linux, `aplay -D hw:…`). En la web, **Quién reproduce = dispositivo** («solo grabar»): se pulsa ▶ Medir y, en los 5 s siguientes, play en el dispositivo. La web graba la duración del archivo más 12 s y los marcadores localizan el inicio; no sale nada por la interfaz. Lo mismo en D, L1 y L2 cuando reproduce el dispositivo.
 5. Repetir en las posiciones extra de micrófono de A1, para ver la directividad en la sala.
 
 ### C — Micrófono MEMS ([VAP] §10.3)
 
-- **C1 (in situ):** dispositivo en la posición del micrófono y fuente de referencia en la del altavoz. La interfaz reproduce el WAV de medida y el dispositivo graba en crudo. El WAV del dispositivo se importa como toma.
+- **C1 (in situ):** dispositivo en la posición del micrófono y fuente de referencia en la del altavoz. La interfaz reproduce el WAV de medida y el dispositivo graba en crudo. El WAV del dispositivo se importa como toma (página Captura, sección «Grabación hecha por el dispositivo»): se remuestrea a la fs de la sesión si hace falta (se anota `fs_original`), la posición del micrófono lleva el dispositivo (`MC-portatil-hp`) y el JSON guarda `ruta_captura = dispositivo` y `receptor`.
 - **C2 (sustitución):** fuente pequeña sobre un pie, punto de medida a 1 m en su eje.
   1. OmniMic con la cápsula en el punto: 3 tomas.
   2. Dispositivo con el puerto del MEMS **exactamente** en el mismo punto (láser en cruz o plantilla): 3 tomas.
@@ -335,7 +337,7 @@ Dispositivo sobre un pie en el centro de la sala, a media altura (1,35 m). En un
 
 ### V1 — Voz para la validación (fases 4 y 5)
 
-Con cada altavoz, reproducir en la sala real el corpus de voz (el mismo para todos los dispositivos) y grabarlo con OmniMic en la posición de la comparación. Se incluyen marcadores al principio y al final del archivo de voz para alinear y corregir la deriva. Estas grabaciones forman el **conjunto de validación**: grabación real emparejada con su simulación (SI-SDR, LSD, ViSQOL y espectro por octavas) y alimentan la prueba de escucha MUSHRA/ABX de la fase 5.
+Con cada altavoz, reproducir en la sala real el corpus de voz (el mismo para todos los dispositivos) y grabarlo con OmniMic en la posición de la comparación. El archivo de voz se crea en la página Señal: 1 s de silencio, marcador, 1 s, voz, 1 s, marcador, 1 s. Al procesar la toma, los dos marcadores dan la deriva de reloj; se corrige y la voz grabada se recorta alineada con la original (`tomas/<nombre>.voz.wav`). Comprobaciones: marcadores, recorte, pico entre −18 y −6 dBFS y deriva < 500 ppm. Estas grabaciones forman el **conjunto de validación**: grabación real emparejada con su simulación (SI-SDR, LSD, ViSQOL y espectro por octavas) y alimentan la prueba de escucha MUSHRA/ABX de la fase 5.
 
 ---
 

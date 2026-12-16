@@ -300,12 +300,29 @@ def pagina_plan():
                    "σ(T20)/T20 (%)": round(100 * incertidumbre_relativa(sala.T_est, fc, N, 20), 1),
                    "N para 5 %": combinaciones_necesarias(sala.T_est, fc, 0.05)}
                   for fc in BANDAS_OCTAVA[:-1]], hide_index=True)
+    st.subheader("Posiciones de las otras medidas (A2, B, C, D, L, V1)")
+    st.caption("Estas posiciones no entran en la comprobación ISO 3382-2 de arriba: sirven para que las tomas "
+               "de las demás medidas guarden sus coordenadas. Usa nombres distintos de los ISO, por ejemplo "
+               "FC (dispositivo en la mesa) y MC (micrófono a 1 m del dispositivo) del documento de VAP-SIM.")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("**Fuentes / dispositivos**")
+        fuentes_extra = editor_posiciones(plan.get("fuentes_extra") or {"FC": [0.50, 3.00, 1.00]},
+                                          "FC", 1.0, sala, "ed_fuentes_extra")
+    with c2:
+        st.markdown("**Micrófonos**")
+        mics_extra = editor_posiciones(plan.get("microfonos_extra") or {"MC": [0.85, 3.00, 1.20]},
+                                       "MC", 1.2, sala, "ed_mics_extra")
+    choques = sorted((set(fuentes_extra) | set(mics_extra)) & (set(fuentes) | set(mics)))
+    if choques:
+        st.error(f"Estos nombres ya se usan en el plan ISO: {', '.join(choques)}. Cámbialos antes de guardar.")
     st.subheader("Dónde va el micrófono en cada medida")
     st.caption("Solo A1 sigue ISO 3382. Las demás distancias vienen del documento de VAP-SIM o del protocolo "
                "y se indica en «Regla». Los valores dependen del volumen y del T estimado de esta sala.")
     st.dataframe(distancias.tabla(sala), hide_index=True, use_container_width=True)
-    if st.button("Guardar plan", type="primary"):
+    if st.button("Guardar plan", type="primary", disabled=bool(choques)):
         s.guardar("plan.json", {"metodo": metodo, "fuentes": fuentes, "microfonos": mics,
+                                "fuentes_extra": fuentes_extra, "microfonos_extra": mics_extra,
                                 "combinaciones": v["combinaciones"], "d_min": v["d_min"],
                                 "avisos": v["avisos"], "errores": v["errores"]})
         st.success("Plan guardado.")
@@ -331,6 +348,29 @@ def pagina_senal():
     st.info("Para las medidas B (altavoz del dispositivo) copia el WAV al dispositivo y reprodúcelo con un "
             "reproductor que no remuestree ni normalice; desactiva mejoras de audio. Bluetooth queda excluido "
             "para RIR (códec y latencia variable).")
+    st.subheader("Archivo de voz (medida V1)")
+    st.caption("Sube el corpus de voz (WAV o FLAC). El programa lo pasa a la fs de la sesión y le añade un "
+               "marcador antes y otro después (1 s de silencio entre cada parte). Con los dos marcadores se "
+               "corrige la deriva de reloj del dispositivo y se recorta la voz grabada, alineada con la original.")
+    c = st.columns([2, 1])
+    sub = c[0].file_uploader("Corpus de voz", type=["wav", "flac"], key="corpus_voz")
+    nom = c[1].text_input("Nombre del corpus", "corpus1",
+                          help="Letras sin tilde, números y guiones. Se guarda como senal/voz_<nombre>.wav")
+    if sub is not None and st.button("Crear archivo de voz"):
+        import soundfile as sf
+
+        try:
+            x, fs_v = sf.read(io.BytesIO(sub.getvalue()))
+            av = s.crear_voz(nom.strip(), x, fs_v)
+            st.success(f"Creado voz_{nom.strip()}: {len(av.senal) / av.fs:.1f} s, pico {av.nivel_pico_dbfs} dBFS.")
+        except Exception as e:  # noqa: BLE001
+            st.error(f"No se ha podido crear: {e}")
+    for v in s.voces():
+        with st.expander(f"voz_{v}"):
+            st.audio(s.ruta("senal", f"voz_{v}.wav"))
+            with open(s.ruta("senal", f"voz_{v}.wav"), "rb") as f:
+                st.download_button("Descargar (para reproducir desde el dispositivo)", f,
+                                   file_name=f"{s.id}_voz_{v}.wav", key=f"dl_voz_{v}")
 
 
 def _selector_dispositivos(fs):
@@ -427,6 +467,19 @@ def pagina_calibracion():
         st.caption("dB SPL si hay sensibilidad; si no, dBFS. Sirve para Lundeby y para el modelo de ruido de VAP-SIM.")
 
 
+REPRODUCE_DISPOSITIVO = ("B", "D", "L1", "L2", "V1")   # medidas en que emite el dispositivo bajo prueba
+GRABA_DISPOSITIVO = ("C1", "C2")                        # medidas en que graba el dispositivo
+
+
+def _posiciones(plan: dict, medida: str) -> tuple[dict, dict]:
+    """Fuentes y micrófonos elegibles: A1 solo el plan ISO; el resto, también los extra."""
+    f, m = dict(plan.get("fuentes", {})), dict(plan.get("microfonos", {}))
+    if medida != "A1":
+        f = {**plan.get("fuentes_extra", {}), **f}
+        m = {**plan.get("microfonos_extra", {}), **m}
+    return f, m
+
+
 def pagina_captura():
     st.header("5 · Captura de tomas")
     s = sesion_activa()
@@ -440,31 +493,62 @@ def pagina_captura():
     ent, sal, simulado = _selector_dispositivos(fs)
     c = st.columns(4)
     medida = c[0].selectbox("Medida", list(MEDIDAS), format_func=lambda k: f"{k} · {MEDIDAS[k]}")
-    fuente = c[1].text_input("Fuente", "dodeca" if medida.startswith("A") else "disp")
-    pf = c[2].selectbox("Pos. fuente", list(plan.get("fuentes", {"F1": 0})) + ["Fx"])
-    pm = c[3].selectbox("Pos. micrófono", list(plan.get("microfonos", {"M1": 0})) + ["Mx"])
+    fuente = c[1].text_input("Fuente", {"A": "dodeca", "C": "refpeq"}.get(medida[0], "disp"),
+                             help="Nombre de la fuente que emite (guía, tabla de fuentes): dodeca, "
+                                  "portatil-<modelo>, movil-<modelo>…")
+    fuentes_pos, mics_pos = _posiciones(plan, medida)
+    pf = c[2].selectbox("Pos. fuente", (list(fuentes_pos) or ["F1"]) + ["Fx"],
+                        help="A1: solo las fuentes del plan ISO. Otras medidas: también las del plan extra.")
+    pm = c[3].selectbox("Pos. micrófono", (list(mics_pos) or ["M1"]) + ["Mx"])
     c = st.columns(4)
     orient = c[0].selectbox("Orientación (°)", [0, 24, 48] if medida == "A1" else list(range(0, 360, 15)))
-    toma_n = s.siguiente_toma(medida, fuente, pf, pm, orient)
-    c[1].metric("Toma", toma_n)
     pers = c[2].number_input("Personas en la sala", 0, 5, int(d.get("personas_en_sala", 1)))
     vol = c[3].text_input("Volumen del dispositivo", "")
     incid = st.text_input("Incidencias", "")
-    sd = d["sala"]
-    sala = Sala(sd["nombre"], sd["largo"], sd["ancho"], sd["alto"], sd["T_est"], d["temperatura_c"])
+    sd_ = d["sala"]
+    sala = Sala(sd_["nombre"], sd_["largo"], sd_["ancho"], sd_["alto"], sd_["T_est"], d["temperatura_c"])
     rg = distancias.regla(medida, sala)
+    cf, cm = fuentes_pos.get(pf), mics_pos.get(pm)
     with st.container(border=True):
         st.markdown(f"**Micrófono para {medida}:** {rg.distancia}. Altura: {rg.altura_mic}.  \n"
                     f"{rg.otras}.  \n*Regla: {rg.referencia}"
                     f"{'' if rg.es_iso else ' (no es ISO 3382)'}*")
-        cf, cm = plan.get("fuentes", {}).get(pf), plan.get("microfonos", {}).get(pm)
         if cf and cm:
             otros = {k: v for k, v in plan.get("microfonos", {}).items() if k != pm}
             for ok, msg in distancias.comprobar(medida, cf, cm, sala, otros if medida == "A1" else None):
                 st.markdown(("✅ " if ok else "❌ ") + msg)
         else:
-            st.caption("Elige posiciones del plan para comprobar la distancia con sus coordenadas.")
+            st.caption("Fx/Mx no tienen coordenadas: añade la posición en la página 2 (tabla de posiciones "
+                       "de las otras medidas) para que se guarde y se compruebe la distancia.")
     cal = s.cargar(os.path.join("calibracion", "sensibilidad.json"), {})
+
+    # ---- qué se reproduce
+    if medida == "V1":
+        voces = s.voces()
+        if not voces:
+            st.warning("V1 necesita un archivo de voz: créalo en la página 3 (Señal de medida).")
+            return
+        voz = st.selectbox("Archivo de voz", voces, format_func=lambda v: f"voz_{v}")
+        av = s.archivo_voz(voz)
+        senal, desc_senal = av.senal, {"archivo": f"voz_{voz}", **av.descripcion()}
+    else:
+        senal = am.senal
+        desc_senal = {"archivo": "medida_v1", **{k: am.descripcion()[k] for k in ("version", "fs", "Np")}}
+
+    # ---- C1/C2: graba el dispositivo; la toma se importa
+    if medida in GRABA_DISPOSITIVO:
+        seccion_importar(s, d, plan, medida, fuente, pf, pm, int(orient), cf, cm, vol, cal, pers, incid,
+                         senal, desc_senal, sal, simulado)
+        _resultado(s)
+        return
+
+    pred = "dispositivo" if medida in REPRODUCE_DISPOSITIVO else "tarjeta"
+    reproduce = c[1].radio("Quién reproduce", ["tarjeta", "dispositivo"],
+                           index=["tarjeta", "dispositivo"].index(pred), key=f"reproduce_{medida}",
+                           help="tarjeta: el programa reproduce y graba a la vez. dispositivo: el programa "
+                                "solo graba con OmniMic y tú pulsas play en el dispositivo bajo prueba.")
+    toma_n = s.siguiente_toma(medida, fuente, pf, pm, orient)
+    st.caption(f"Toma número {toma_n}.")
     try:
         nombre = nombre_toma(s.id, medida, fuente, pf, pm, orient, toma_n)
     except ValueError as e:
@@ -472,44 +556,38 @@ def pagina_captura():
                  "posiciones) y vuelve aquí.")
         return
     st.caption(f"Se guardará como `tomas/{nombre}.wav` + `.json`")
+    dur = len(senal) / fs + 12.0
+    if reproduce == "dispositivo":
+        st.info(f"**Solo grabar.** Copia `{desc_senal['archivo']}.wav` al dispositivo (página 3). Pulsa "
+                f"▶ Medir y, en los 5 s siguientes, pulsa play en el dispositivo. Se graban {dur:.0f} s "
+                "(la señal más 12 s de margen); no toques nada hasta que termine. Desactiva mejoras de "
+                "audio y no uses Bluetooth.")
     if st.button("▶ Medir", type="primary"):
-        with st.spinner("Reproduciendo y grabando (~1 min). Silencio en la sala…"):
-            if simulado:
-                g = captura.simular(am.senal, fs, T60=d["sala"]["T_est"], semilla=toma_n)
+        with st.spinner(f"Grabando ~{dur:.0f} s. Silencio en la sala…"):
+            if simulado and reproduce == "dispositivo":
+                g = captura.simular_solo_grabar(senal, fs, dur, T60=sala.T_est, semilla=toma_n)
+            elif simulado:
+                g = captura.simular(senal, fs, T60=sala.T_est, semilla=toma_n)
             else:
                 try:
-                    g = captura.reproducir_y_grabar(am.senal, fs, sal, ent,
-                                                    exclusivo=st.session_state.get("exclusivo", True))
+                    if reproduce == "dispositivo":
+                        g = captura.grabar(dur, fs, ent, exclusivo=st.session_state.get("exclusivo", True))
+                    else:
+                        g = captura.reproducir_y_grabar(senal, fs, sal, ent,
+                                                        exclusivo=st.session_state.get("exclusivo", True))
                 except captura.ErrorCaptura as e:
                     st.error(str(e))
                     return
         meta = Toma(s.id, medida, fuente, pf, pm, int(orient), toma_n,
-                    list(plan.get("fuentes", {}).get(pf, [])), list(plan.get("microfonos", {}).get(pm, [])),
+                    list(cf or []), list(cm or []),
                     equipos={"omnimic": f"{d['omnimic']} {d.get('omnimic_serie', '')}", "resto": d["equipos"]},
                     volumen_dispositivo=vol or None, sensibilidad_dbfs_pa=cal.get("sensibilidad_dbfs_pa"),
                     temperatura_c=d["temperatura_c"], humedad_pct=d["humedad_pct"], personas_en_sala=pers,
-                    senal={"archivo": "medida_v1", **{k: am.descripcion()[k] for k in ("version", "fs", "Np")}},
-                    ruta_captura="simulado" if simulado else "omnimic_crudo", incidencias=incid)
+                    senal=desc_senal, ruta_captura="simulado" if simulado else "omnimic_crudo",
+                    reproduce=reproduce, receptor="omnimic", incidencias=incid)
         s.guardar_toma(nombre, g, fs, meta.__dict__)
         st.session_state["ultima"] = nombre
-    ultima = st.session_state.get("ultima")
-    if ultima:
-        r = s.procesar_toma(ultima)
-        st.subheader(f"Resultado de {ultima}")
-        (st.success if r["valida"] else st.error)(
-            "Toma válida" if r["valida"] else "Toma NO válida: repetir (no se corrige)")
-        mostrar_comprobaciones(r["comprobaciones"])
-        st.pyplot(figura_rir(s.rir(ultima), r["fs"], ultima))
-        st.dataframe([{"Banda": k, **{p: (round(v, 3) if isinstance(v, float) else v)
-                                      for p, v in b.items() if p in ("T20", "T30", "EDT", "C50", "D50", "DRR",
-                                                                      "rango_dinamico_db")}}
-                      for k, b in r["parametros"].items()], hide_index=True)
-        if st.button("Marcar como descartada"):
-            ruta = s.ruta("tomas", ultima + ".json")
-            m = json.load(open(ruta, encoding="utf-8"))
-            m["descartada"] = True
-            json.dump(m, open(ruta, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
-            st.info("Descartada; graba otra toma.")
+    _resultado(s)
     st.subheader("Progreso del plan (medida A1)")
     hechas = {(t["pos_fuente"], t["pos_mic"], int(t["orientacion"])) for t in s.tomas("A1")}
     filas = []
@@ -518,6 +596,97 @@ def pagina_captura():
                       **{f"{o}°": "✅" if (f, m, o) in hechas else "·" for o in (0, 24, 48)}})
     if filas:
         st.dataframe(filas, hide_index=True)
+
+
+def seccion_importar(s, d, plan, medida, fuente, pf, pm, orient, cf, cm, vol, cal, pers, incid,
+                     senal, desc_senal, sal, simulado):
+    """C1/C2: el micrófono MEMS del dispositivo graba el archivo de medida."""
+    st.subheader("Grabación hecha por el dispositivo (C1/C2)")
+    st.markdown(
+        "1. En el dispositivo, abre una grabadora que no procese el audio (sin cancelación de ruido, sin "
+        "control automático de ganancia, WAV si se puede) y empieza a grabar.\n"
+        "2. Reproduce `medida_v1.wav` por la fuente de referencia: con el botón de abajo (tarjeta) o desde "
+        "otro reproductor.\n"
+        "3. Para la grabación unos segundos después, pásala al PC y súbela aquí. La deriva entre relojes se "
+        "corrige con los marcadores, como en el resto de tomas.")
+    if st.button("Reproducir medida_v1 por la tarjeta (sin grabar)", disabled=simulado):
+        with st.spinner("Reproduciendo (~54 s)…"):
+            try:
+                captura.reproducir(senal, d["fs"], sal, exclusivo=st.session_state.get("exclusivo", True))
+            except captura.ErrorCaptura as e:
+                st.error(str(e))
+    c = st.columns([2, 1])
+    sub = c[0].file_uploader("Grabación del dispositivo (WAV/FLAC)", type=["wav", "flac"], key="imp_disp")
+    disp = c[1].text_input("Dispositivo que grabó", "", help="Por ejemplo portatil-hp840 o movil-a52 "
+                           "(letras sin tilde, números y guiones). Va en el nombre de la toma.")
+    if simulado:
+        st.caption("Modo simulado: «Importar» sin archivo genera una grabación sintética.")
+    if not disp:
+        st.caption("Escribe el dispositivo que grabó para continuar.")
+        return
+    if not CAMPO.match(disp):
+        st.error("El nombre del dispositivo solo puede llevar letras sin tilde, números y guiones.")
+        return
+    pos_mic = f"{pm}-{disp}"
+    toma_n = s.siguiente_toma(medida, fuente, pf, pos_mic, orient)
+    try:
+        nombre = nombre_toma(s.id, medida, fuente, pf, pos_mic, orient, toma_n)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    st.caption(f"Se guardará como `tomas/{nombre}.wav` + `.json` (remuestreada a {d['fs']} Hz si hace falta)")
+    if st.button("Importar como toma", type="primary", disabled=sub is None and not simulado):
+        import soundfile as sf
+
+        if sub is not None:
+            try:
+                x, fs_x = sf.read(io.BytesIO(sub.getvalue()), always_2d=True)
+            except Exception as e:  # noqa: BLE001
+                st.error(f"No se puede leer el archivo: {e}")
+                return
+        else:
+            x, fs_x = captura.simular_solo_grabar(senal, d["fs"], len(senal) / d["fs"] + 6,
+                                                  T60=d["sala"]["T_est"], semilla=toma_n), d["fs"]
+        meta = Toma(s.id, medida, fuente, pf, pos_mic, orient, toma_n, list(cf or []), list(cm or []),
+                    orientacion_mic="la del dispositivo",
+                    equipos={"receptor": disp, "resto": d["equipos"]},
+                    volumen_dispositivo=vol or None, temperatura_c=d["temperatura_c"],
+                    humedad_pct=d["humedad_pct"], personas_en_sala=pers, senal=desc_senal,
+                    ruta_captura="dispositivo", reproduce="tarjeta", receptor=disp,
+                    incidencias=incid + (" [simulada]" if sub is None else ""))
+        s.importar_toma(nombre, x, fs_x, meta.__dict__)
+        st.session_state["ultima"] = nombre
+
+
+def _resultado(s):
+    ultima = st.session_state.get("ultima")
+    if not ultima or not os.path.exists(s.ruta("tomas", ultima + ".wav")):
+        return
+    try:
+        r = s.procesar_toma(ultima)
+    except ValueError as e:
+        st.error(f"No se ha podido procesar {ultima}: {e}")
+        return
+    st.subheader(f"Resultado de {ultima}")
+    (st.success if r["valida"] else st.error)(
+        "Toma válida" if r["valida"] else "Toma NO válida: repetir (no se corrige)")
+    mostrar_comprobaciones(r["comprobaciones"])
+    if r.get("tipo") == "voz":
+        if os.path.exists(s.ruta("tomas", ultima + ".voz.wav")):
+            st.markdown("**Voz grabada, con la deriva corregida y alineada con la original:**")
+            st.audio(s.ruta("tomas", ultima + ".voz.wav"))
+    else:
+        st.pyplot(figura_rir(s.rir(ultima), r["fs"], ultima))
+        st.dataframe([{"Banda": k, **{p: (round(v, 3) if isinstance(v, float) else v)
+                                      for p, v in b.items() if p in ("T20", "T30", "EDT", "C50", "D50", "DRR",
+                                                                      "rango_dinamico_db")}}
+                      for k, b in r["parametros"].items()], hide_index=True)
+    if st.button("Marcar como descartada"):
+        ruta = s.ruta("tomas", ultima + ".json")
+        m = json.load(open(ruta, encoding="utf-8"))
+        m["descartada"] = True
+        json.dump(m, open(ruta, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+        st.info("Descartada; graba otra toma.")
 
 
 def seccion_etc(s, d):

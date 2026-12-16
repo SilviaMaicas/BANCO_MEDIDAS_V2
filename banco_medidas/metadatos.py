@@ -99,7 +99,9 @@ class Toma:
     personas_en_sala: int = 0
     hora: str = field(default_factory=lambda: dt.datetime.now().isoformat(timespec="seconds"))
     senal: dict = field(default_factory=dict)
-    ruta_captura: str = "omnimic_crudo"   # o "omnimic_software"
+    ruta_captura: str = "omnimic_crudo"   # "simulado", "dispositivo" (importada) u "omnimic_software"
+    reproduce: str = "tarjeta"            # quién emite el archivo: "tarjeta" o "dispositivo"
+    receptor: str = "omnimic"             # quién graba: "omnimic" o el nombre del dispositivo
     descartada: bool = False
     incidencias: str = ""
 

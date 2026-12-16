@@ -128,3 +128,18 @@ def comprobar(grabacion: np.ndarray, res: ResultadoToma, bandas: list[Banda],
 
 def toma_valida(comprobaciones: list[Comprobacion]) -> bool:
     return all(c.ok for c in comprobaciones if c.grave)
+
+
+def comprobar_voz(grabacion: np.ndarray, rv) -> list[Comprobacion]:
+    """Comprobaciones de una toma V1 (voz con dos marcadores)."""
+    pico = 20 * np.log10(np.max(np.abs(grabacion)) + 1e-30)
+    return [
+        Comprobacion("Recorte", f"{pico:.1f} dBFS", pico < -0.5, "sin recorte"),
+        Comprobacion("Nivel de pico", f"{pico:.1f} dBFS", -18.0 <= pico <= -6.0,
+                     "pico entre −18 y −6 dBFS (la voz tiene más factor de cresta que los barridos)",
+                     grave=False),
+        Comprobacion("Deriva de reloj", f"{rv.deriva.ppm:+.2f} ppm", abs(rv.deriva.ppm) < 500,
+                     "|ε| < 500 ppm (si no, revisar fs)"),
+        Comprobacion("Deriva constante", "no comprobable", True,
+                     "con dos marcadores no hay marcador central de control", grave=False),
+    ]
