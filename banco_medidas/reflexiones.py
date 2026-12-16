@@ -222,9 +222,9 @@ def predecir(fuente, microfono, superficies: list[Superficie], c: float = 343.4,
                 continue
             img = s2.espejo(s1.espejo(src))
             camino = float(np.linalg.norm(mic - img))
-            clave = round(camino, 6)
+            clave = tuple(np.round(img, 6))
             if clave in vistos:
-                continue  # dos órdenes de reflexión dan la misma imagen
+                continue  # dos órdenes de reflexión dan la misma imagen (Allen y Berkley 1979)
             vistos.add(clave)
             out.append(ReflexionPrevista(f"{s1.nombre} + {s2.nombre}", 2, camino, (camino - d) / c,
                                          20 * np.log10(d / camino), ()))

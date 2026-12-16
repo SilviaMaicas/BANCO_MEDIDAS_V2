@@ -49,8 +49,15 @@ def test_mesa_fuera_no_refleja():
 
 def test_segundo_orden_sin_duplicados():
     prev = predecir((1, 2, 1.5), (4, 3, 1.2), superficies_sala(8, 6, 3), orden_max=2)
-    caminos = [round(p.camino, 6) for p in prev if p.orden == 2]
-    assert len(caminos) == len(set(caminos))
+    seg = [p for p in prev if p.orden == 2]
+    # x-y y y-x dan la misma imagen: una sola entrada por cada par de paredes de distinto eje
+    eje = {"suelo": "z", "techo": "z"}
+    pares = [frozenset(p.nombre.split(" + ")) for p in seg]
+    distinto_eje = [q for q in pares if len({eje.get(n, n.split("=")[0]) for n in q}) == 2]
+    assert len(distinto_eje) == len(set(distinto_eje))
+    # dos imágenes distintas pueden tener el mismo camino: ambas se conservan
+    nombres = {p.nombre for p in seg}
+    assert "pared x=0 + pared x=8" in nombres and "pared x=8 + pared y=6" in nombres
 
 
 def test_reflexiones_de_una_rir_sintetica():
@@ -92,3 +99,16 @@ def test_eto_real_prueba_1_12():
     det = detectar(etc)
     # Diario 03/12: pico a 6,0 ms (≈ 2,06 m de camino extra)
     assert any(abs(r.retardo - 0.006) < 0.0005 for r in det)
+
+
+def test_segundo_orden_no_fusiona_imagenes_simetricas():
+    """Fuente y micrófono centrados: imágenes distintas con el mismo camino
+    deben aparecer todas (método de las imágenes, Allen y Berkley 1979)."""
+    from banco_medidas.reflexiones import predecir, superficies_sala
+    sup = superficies_sala(4.0, 4.0, 3.0)
+    prev = predecir((2.0, 1.0, 1.5), (2.0, 3.0, 1.5), sup, orden_max=2)
+    seg = [p for p in prev if p.orden == 2]
+    # pared x=0 + pared y=0 y pared x=4 + pared y=0 tienen el mismo camino pero imágenes distintas
+    nombres = {p.nombre for p in seg}
+    assert any("x=0" in n and "y=0" in n for n in nombres)
+    assert any("x=4" in n and "y=0" in n for n in nombres)

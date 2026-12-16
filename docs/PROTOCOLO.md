@@ -248,7 +248,7 @@ Pico a −3 dBFS. Los 2 s de silencio valen para T ≤ 0,7 s (1,5·T60 más la l
 
 1. Introducir la sala y el plan en la web (páginas 1 y 2). El plan debe dar «cumple» para **ingeniería**: al menos 2 fuentes y 6 combinaciones, por ejemplo 2 × 3 o 2 × 4.
 2. Para cada combinación fuente-micrófono y cada **orientación del dodecaedro (0°, 24° y 48°)**:
-   - colocar y comprobar las posiciones con láser y plomada, y marcar el suelo con cinta;
+   - colocar y comprobar las posiciones con láser y plomada, y marcar el suelo con cinta. Objetivo: reproducir cada posición con un error de **±5 cm** o menos. Witew (2022, tabla 9.2) muestra que, para que la variación espacial quede por debajo de la JND con un 95 % de cobertura, la posición debe reproducirse con unos 10–15 cm en EDT y 36–69 cm en D50, mientras que T30 apenas depende de ella. Esto pesa sobre todo en A2, B y V1, que se comparan punto a punto con VAP-SIM;
    - salir de la sala o quedarse quieto en el sitio anotado;
    - pulsar **▶ Medir** (≈ 1 min) y revisar el semáforo;
    - **si algo falla (golpe, alguien entra, recorte…), se repite la toma y no se corrige**. Se marca «descartada» y se graba otra.
