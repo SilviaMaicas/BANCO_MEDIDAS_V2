@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+datos/*
+!datos/README.md
+*.wav
+*.flac
+*.npy
+*.pdf
+!docs/guia/guia_uso.pdf
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc

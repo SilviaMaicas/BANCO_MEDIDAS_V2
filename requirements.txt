@@ -1,0 +1,7 @@
+numpy>=1.26
+scipy>=1.11
+soundfile>=0.12
+matplotlib>=3.8
+streamlit>=1.35
+sounddevice>=0.4.6
+pytest>=8
