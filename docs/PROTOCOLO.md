@@ -99,6 +99,22 @@ Con OmniMic, el A/D es el del micrófono y el D/A es el de la tarjeta (o el del 
 | Sin saturación en ninguna etapa | [3382-2] §4.2.2.3 | Comprobación automática del recorte en cada toma |
 | Sin control automático de ganancia | [3382-1] §4.2.2.3 | WASAPI exclusivo. Ganancia de Windows fija tras calibrar |
 
+### 1.5 OmniMic V2: comprobación y consecuencias
+
+Se asume el **V2**. Para confirmarlo el primer día:
+
+- El V2 **no tiene** el conmutador de atenuador de −24 dB en el cuerpo; el 40k sí.
+- En Windows, el V2 hay que configurarlo a mano (*Grabación > OmniMic > Propiedades > Opciones avanzadas > 2 canales, 48000 Hz, «Calidad DVD»*). El 40k aparece directamente a 96 kHz.
+- El número de serie y el `.omm` descargado con *Config > MICROPHONE serno* indican el modelo.
+
+Consecuencias de trabajar con el V2:
+
+1. **48 kHz en toda la cadena:** señal de medida, tarjeta de salida, dispositivos bajo prueba y VAP-SIM. Es el valor por defecto del banco.
+2. **Configurar los 2 canales a 48 kHz en cada puerto USB** que se use. Si se cambia de puerto, hay que repetirlo. Si la web avisa de que la entrada no está a 48 kHz, es esto.
+3. **Canal:** el V2 entrega 2 canales. El banco procesa el canal 0. En la primera sesión se comprueba que los dos son iguales: la diferencia de nivel debe ser menor de 0,1 dB.
+4. **Nivel máximo de unos 120 dB SPL** ([OM] *Compression Testing*), sin atenuador. En las medidas L2 y D en campo cercano (micrófono a 5 mm de la rejilla), hay que vigilar que no se pase. Si la compresión o la distorsión crecen de golpe, se aleja el micrófono: puede estar saturando el propio OmniMic y no el altavoz.
+5. **Ancho de banda útil hasta unos 20 kHz:** suficiente para las octavas de 125 Hz a 8 kHz de ISO 3382 y VAP-SIM.
+
 ---
 
 ## 2. Grado de precisión y posiciones ([3382-2] §4.3 y tabla 1)
@@ -361,7 +377,7 @@ La página 7 genera `resultados/informe_A1.md` con:
 
 ## 10. Pendiente de confirmar
 
-- [ ] Modelo de OmniMic (V2 a 48 kHz o 40k a 96 kHz) y número de serie.
+- [x] Modelo de OmniMic: **V2** (pendiente de comprobar en el laboratorio, ver §1.5). Anotar el número de serie.
 - [ ] Diámetro de la cápsula de OmniMic, frente a los ≤ 14 mm de [3382-2] §4.2.2.1.
 - [ ] Si hay calibrador con adaptador para OmniMic o se usa la calibración cruzada.
 - [ ] Formato del `.omm`: si se puede leer como texto o hay que derivar la corrección de la IR exportada.

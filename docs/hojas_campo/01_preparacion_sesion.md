@@ -11,7 +11,9 @@ Sesión: ______  Fecha: ______  Operador/a: ______
 - [ ] Temperatura y humedad al inicio anotadas en la web
 
 ## Cadena (PROTOCOLO §3.2)
-- [ ] OmniMic conectado; en Windows a 48 kHz y 2 canales (V2) o 96 kHz (40k)
+- [ ] Confirmado que es OmniMic V2 (sin conmutador de −24 dB) y n.º de serie anotado
+- [ ] OmniMic V2 en Windows: 2 canales, 48 kHz («Calidad DVD») en el puerto USB que se usa
+- [ ] Primera sesión: los dos canales de OmniMic iguales (diferencia < 0,1 dB)
 - [ ] Interfaz o tarjeta de salida a la misma frecuencia; «mejoras de audio» desactivadas
 - [ ] Modo exclusivo permitido en ambos dispositivos (WASAPI)
 - [ ] Software de OmniMic cerrado antes de grabar en crudo
