@@ -56,3 +56,27 @@ def test_plan_ingenieria():
     # control con 1 fuente y 2 micrófonos vale tras el Cor.1:2009
     v2 = verificar_plan(Plan(s, {"F1": f["F1"]}, dict(list(m.items())[:2]), "control"))
     assert v2["cumple"], v2["errores"]
+
+
+def test_banda_ancha_y_tercios():
+    """Fase 6: T60 sin filtrar y en tercios (como en ACE, Gamper, Löllmann)."""
+    import numpy as np
+    from banco_medidas.filtros import bordes, frecuencia_exacta
+    from banco_medidas.iso3382 import analizar_banda_ancha, analizar_tercios
+
+    fs, T = 48000, 0.6
+    rng = np.random.default_rng(0)
+    t = np.arange(int(1.5 * fs)) / fs
+    h = rng.standard_normal(len(t)) * np.exp(-6.91 * t / T)
+    h[0] = 5.0
+    fb = analizar_banda_ancha(h, fs)
+    assert fb.fc == 0 and abs(fb.T30 - T) / T < 0.03
+    assert not any("B·T" in a for a in fb.avisos)
+    ter = analizar_tercios(h, fs, bandas=(500.0, 1000.0, 2000.0))
+    # en tercios la varianza espacial/estadística es mayor (Davy): cada banda ±15 %, la media ±5 %
+    assert all(abs(b.T20 - T) / T < 0.15 for b in ter)
+    assert abs(np.mean([b.T20 for b in ter]) - T) / T < 0.05
+    # bordes de tercio exactos en base 10 (IEC 61260)
+    assert abs(frecuencia_exacta(1250, 3) - 1258.9) < 0.1
+    lo, hi = bordes(1000, 3)
+    assert abs(hi / lo - 10 ** 0.1) < 1e-9

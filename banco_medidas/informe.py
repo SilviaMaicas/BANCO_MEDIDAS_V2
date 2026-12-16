@@ -21,8 +21,11 @@ from .planificacion import incertidumbre_relativa
 PARAMS = ["EDT", "T20", "T30", "C50", "C80", "D50", "Ts_ms", "DRR"]
 
 
-def promediar(resultados: dict[str, dict]) -> dict:
-    """``resultados``: {combinación: salida de iso3382.a_diccionario}. Devuelve media, σ y N por banda."""
+def promediar(resultados: dict[str, dict], fraccion: int = 1) -> dict:
+    """``resultados``: {combinación: salida de iso3382.a_diccionario}. Devuelve media, σ y N por banda.
+
+    ``fraccion``: 1 octavas, 3 tercios (para el ancho de banda de la ec. A.4). En la
+    banda ancha (fc = 0) la ec. A.4 no se aplica."""
     bandas = sorted({int(b) for r in resultados.values() for b in r}, key=int)
     out = {}
     for fc in bandas:
@@ -35,8 +38,8 @@ def promediar(resultados: dict[str, dict]) -> dict:
                        "sigma": float(v.std(ddof=1)) if len(v) > 1 else None, "N": int(len(v))}
         for p, rango in (("T20", 20), ("T30", 30)):
             m, N = fila[p]["media"], fila[p]["N"]
-            fila[p]["u_rel_iso"] = (float(incertidumbre_relativa(m, fc, N, rango))
-                                    if m and N else None)
+            fila[p]["u_rel_iso"] = (float(incertidumbre_relativa(m, fc, N, rango, fraccion=fraccion))
+                                    if m and N and fc > 0 else None)
         out[fc] = fila
     return out
 
@@ -48,7 +51,7 @@ def _fmt(x, nd=2):
 def tabla_markdown(prom: dict, params=("T20", "T30")) -> str:
     """Tabla del recinto (ISO 3382-2 §9.1): solo tiempos de reverberación, media espacial ± σ."""
     bandas = list(prom)
-    cab = "| Parámetro | " + " | ".join(f"{b} Hz" for b in bandas) + " |\n"
+    cab = "| Parámetro | " + " | ".join("Banda ancha" if int(b) == 0 else f"{b} Hz" for b in bandas) + " |\n"
     cab += "|---|" + "---|" * len(bandas) + "\n"
     filas = []
     for p in params:

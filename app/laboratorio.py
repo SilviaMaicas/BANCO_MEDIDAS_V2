@@ -857,6 +857,20 @@ def pagina_resultados():
     st.image(png)
     st.subheader("Parámetros por posición (ISO 3382-1 A.5: no se promedian en la sala)")
     st.markdown(tabla_por_posicion(r["por_combinacion"]))
+    if r.get("banda_ancha"):
+        with st.expander("Banda ancha y tercios de octava (referencia para la estimación ciega, fase 6)"):
+            st.caption("Mismo método (Lundeby + Schroeder) sobre la respuesta sin filtrar y en tercios de "
+                       "octava, que es como se dan los T60 de referencia en la literatura de estimación ciega "
+                       "(ACE Challenge, Gamper y Tashev 2018, Löllmann et al. 2010). No forma parte de la "
+                       "tabla ISO del recinto. La u(T20) de la ec. A.4 no se aplica a la banda ancha.")
+            st.markdown("**Banda ancha** (media espacial ± σ)")
+            st.markdown(tabla_markdown(r["banda_ancha"], params=("EDT", "T20", "T30")))
+            st.markdown("**Tercios de octava**")
+            st.dataframe([{"Banda (Hz)": int(fc),
+                           **{p: (None if v[p]["media"] is None else round(v[p]["media"], 3))
+                              for p in ("T20", "T30")},
+                           "σ T20": None if v["T20"]["sigma"] is None else round(v["T20"]["sigma"], 3)}
+                          for fc, v in r["tercios"].items()], hide_index=True)
     if st.button("Generar informe ISO 3382-2 §9.2"):
         d = s.cargar("sesion.json")
         plan = s.cargar("plan.json") or {}

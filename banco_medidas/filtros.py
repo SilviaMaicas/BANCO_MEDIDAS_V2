@@ -17,13 +17,14 @@ from scipy import signal
 G = 10 ** (3 / 10)  # razón de octava en base 10
 
 
-def frecuencia_exacta(fc_nominal: float) -> float:
-    k = round(np.log(fc_nominal / 1000.0) / np.log(G))
-    return 1000.0 * G ** k
+def frecuencia_exacta(fc_nominal: float, fraccion: int = 1) -> float:
+    """Frecuencia central exacta en base 10 (IEC 61260): 1000·G^(k/fraccion)."""
+    k = round(fraccion * np.log(fc_nominal / 1000.0) / np.log(G))
+    return 1000.0 * G ** (k / fraccion)
 
 
 def bordes(fc_nominal: float, fraccion: int = 1) -> tuple[float, float]:
-    fm = frecuencia_exacta(fc_nominal) if fraccion == 1 else fc_nominal
+    fm = frecuencia_exacta(fc_nominal, fraccion)
     return fm * G ** (-1 / (2 * fraccion)), fm * G ** (1 / (2 * fraccion))
 
 
@@ -48,4 +49,7 @@ def _sos(fc: float, fs: int, orden: int, fraccion: int):
 
 def filtrar_octava(x: np.ndarray, fs: int, fc: float, orden: int = 3,
                    fraccion: int = 1) -> np.ndarray:
+    """Filtra en la banda ``fc`` (octava o 1/``fraccion`` de octava). fc = 0: sin filtrar."""
+    if fc == 0:
+        return np.asarray(x, float)
     return signal.sosfiltfilt(_sos(float(fc), int(fs), orden, fraccion), x)

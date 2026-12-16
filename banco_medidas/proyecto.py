@@ -22,7 +22,7 @@ from . import BANDAS_OCTAVA
 from .calidad import Comprobacion, comprobar, comprobar_voz, toma_valida, verificar_promediado
 from .deconv import procesar_grabacion
 from .informe import promediar
-from .iso3382 import a_diccionario, analizar
+from .iso3382 import a_diccionario, analizar, analizar_banda_ancha, analizar_tercios
 from .senal import ArchivoMedida, archivo_medida, reconstruir
 from .voz import ArchivoVoz, archivo_voz, desde_descripcion, procesar_voz
 
@@ -178,6 +178,9 @@ class Sesion:
             "ppm": res.deriva.ppm if res.deriva else None,
             "residuo_deriva": res.deriva.residuo_central if res.deriva else None,
             "parametros": a_diccionario(bandas),
+            # para la fase 6 (estimación ciega): sin filtrar y en tercios de octava
+            "banda_ancha": a_diccionario([analizar_banda_ancha(res.rir_media, fs)]),
+            "tercios": a_diccionario(analizar_tercios(res.rir_media, fs)),
             "parametros_por_barrido": [a_diccionario(b) for b in bandas_barridos],
             "verificacion_promedio": ver,
             "comprobaciones": [asdict(c) for c in comp],
@@ -237,13 +240,28 @@ class Sesion:
         parámetro (ISO 3382-1 A.4) y las tomas repetidas también; cada
         combinación fuente-micrófono cuenta una vez en el promedio espacial.
         """
-        por_comb: dict[str, list[dict]] = {}
+        validas = []
         for t in self.tomas(medida):
             nombre = os.path.basename(t["_ruta_json"])[:-5]
             r = self.procesar_toma(nombre)
             if not r["valida"] or r.get("tipo") == "voz":
                 continue
-            por_comb.setdefault(f"{t['pos_fuente']}-{t['pos_mic']}", []).append(r["parametros"])
+            if "banda_ancha" not in r:   # caché anterior a la banda ancha y los tercios
+                r = self.procesar_toma(nombre, forzar=True)
+            validas.append((f"{t['pos_fuente']}-{t['pos_mic']}", r))
+        salida = self._promediar_tomas(validas, "parametros")
+        for clave in ("banda_ancha", "tercios"):
+            extra = self._promediar_tomas(validas, clave)
+            salida[clave] = extra["espacial"]
+            salida[clave + "_por_combinacion"] = extra["por_combinacion"]
+        return salida
+
+    @staticmethod
+    def _promediar_tomas(validas: list, clave: str) -> dict:
+        fraccion = 3 if clave == "tercios" else 1
+        por_comb: dict[str, list[dict]] = {}
+        for comb, r in validas:
+            por_comb.setdefault(comb, []).append(r[clave])
         medias = {}
         for comb, lista in por_comb.items():
             medias[comb] = {}
@@ -257,7 +275,7 @@ class Sesion:
                         medias[comb][b][p] = lista[0][b][p]
                     else:
                         medias[comb][b][p] = float(np.mean(vals)) if vals else None
-        return {"por_combinacion": medias, "espacial": promediar(medias) if medias else {},
+        return {"por_combinacion": medias, "espacial": promediar(medias, fraccion) if medias else {},
                 "n_tomas": {k: len(v) for k, v in por_comb.items()}}
 
 

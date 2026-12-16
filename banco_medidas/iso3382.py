@@ -195,8 +195,11 @@ def _energias(e: np.ndarray, fs: int, t1: int, C: float, delta_directo: float):
 
 
 def analizar(h: np.ndarray, fs: int, bandas=BANDAS_OCTAVA, delta_directo: float = 0.0025,
-             t0: int | None = None, pre_directo: float = 0.0025) -> list[Banda]:
-    """Calcula todos los parámetros por banda de octava para una RIR."""
+             t0: int | None = None, pre_directo: float = 0.0025, fraccion: int = 1) -> list[Banda]:
+    """Calcula todos los parámetros por banda para una RIR.
+
+    ``fraccion`` = 1 (octavas) o 3 (tercios). Una banda con fc = 0 es la
+    respuesta sin filtrar (banda ancha)."""
     h = np.asarray(h, dtype=float)
     # relleno para que el filtrado de fase cero no refleje el directo en el borde
     relleno = int(0.1 * fs)
@@ -210,7 +213,7 @@ def analizar(h: np.ndarray, fs: int, bandas=BANDAS_OCTAVA, delta_directo: float 
     res = []
     for fc in bandas:
         b = Banda(fc)
-        hb = filtrar_octava(h, fs, fc)
+        hb = filtrar_octava(h, fs, fc, fraccion=fraccion)
         e_full = hb ** 2
         e = e_full[t0:]
         lb = lundeby(e, fs)
@@ -237,8 +240,9 @@ def analizar(h: np.ndarray, fs: int, bandas=BANDAS_OCTAVA, delta_directo: float 
             b.avisos.append(f"rango dinámico {b.rango_dinamico_db:.1f} dB < 45 dB: T30 no válido")
             b.T30 = np.nan
         Tref = b.T20 if np.isfinite(b.T20) else b.EDT
-        if np.isfinite(Tref) and ancho_banda(fc) * Tref <= 16:
-            b.avisos.append(f"B·T = {ancho_banda(fc) * Tref:.1f} ≤ 16: el filtro puede sesgar el decaimiento (ISO 3382-2 §7.3)")
+        if fc > 0 and np.isfinite(Tref) and ancho_banda(fc, fraccion) * Tref <= 16:
+            b.avisos.append(f"B·T = {ancho_banda(fc, fraccion) * Tref:.1f} ≤ 16: el filtro puede sesgar el "
+                            "decaimiento (ISO 3382-2 §7.3)")
         for nombre, xi in (("T20", b.xi_T20), ("T30", b.xi_T30)):
             if np.isfinite(xi) and xi > 10:
                 b.avisos.append(f"ξ({nombre}) = {xi:.1f} ‰ > 10 ‰: decaimiento no lineal (anexo B)")
@@ -255,6 +259,17 @@ def analizar(h: np.ndarray, fs: int, bandas=BANDAS_OCTAVA, delta_directo: float 
         b.DRR = 10 * np.log10(directo / max(reverb, 1e-30))
         res.append(b)
     return res
+
+
+def analizar_banda_ancha(h: np.ndarray, fs: int, **kw) -> Banda:
+    """Parámetros de la respuesta sin filtrar (T60 «fullband» de la estimación ciega)."""
+    return analizar(h, fs, bandas=(0.0,), **kw)[0]
+
+
+def analizar_tercios(h: np.ndarray, fs: int, bandas=None, **kw) -> list[Banda]:
+    from . import BANDAS_TERCIO
+
+    return analizar(h, fs, bandas=bandas or BANDAS_TERCIO, fraccion=3, **kw)
 
 
 def a_diccionario(bandas: list[Banda]) -> dict:

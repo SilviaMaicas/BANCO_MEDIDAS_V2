@@ -36,6 +36,9 @@ def test_sesion_completa(tmp_path):
     assert len(res["por_combinacion"]) == 6
     T = res["espacial"][1000]["T20"]["media"]
     assert abs(T - 0.5) / 0.5 < 0.1
+    assert abs(res["banda_ancha"][0]["T20"]["media"] - 0.5) / 0.5 < 0.1
+    assert res["banda_ancha"][0]["T20"]["u_rel_iso"] is None
+    assert 1000 in res["tercios"] and res["tercios"][1000]["T20"]["u_rel_iso"] > 0
     md = informe_markdown(sala, {"personas_en_sala": 1}, {"metodo": "ingenieria",
                           "combinaciones": v["combinaciones"]}, res["espacial"], res["por_combinacion"])
     assert "ISO 3382-2" in md and "**o)**" in md

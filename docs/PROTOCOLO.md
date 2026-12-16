@@ -382,7 +382,7 @@ Con cada altavoz, reproducir en la sala real el corpus de voz (el mismo para tod
 | 3 | A1 (+A2): RIR, T20/T30/EDT/C50/DRR por octava, plano y materiales | Base de datos de salas |
 | 4 | B, C, V1: grabaciones reales y simulaciones emparejadas | Conjunto de validación |
 | 5 | V1 → estímulos de la prueba MUSHRA/ABX | Resultados de la prueba de escucha |
-| 6 | Verdad de A1 (RT60 por banda, DRR, C50) para evaluar el estimador ciego en las grabaciones V1 | Estimador ciego |
+| 6 | Verdad de A1 (RT60 por octava, en tercios y en banda ancha; DRR, C50) para evaluar el estimador ciego en las grabaciones V1 | Estimador ciego |
 
 ---
 
@@ -408,3 +408,7 @@ La página 7 genera `resultados/informe_A1.md` con:
 - [ ] Fuente pequeña de referencia para A2 y C2.
 - [ ] Formato SOFA o de directividad que espera VAP-SIM.
 - [ ] Interfaz de audio para la salida (cualquier tarjeta a 48 kHz sirve: OmniMic graba por USB).
+
+### Nota: T60 de referencia para la estimación ciega (fase 6)
+
+Además de las octavas ISO, cada toma guarda los parámetros de la respuesta **sin filtrar (banda ancha)** y en **tercios de octava de 100 Hz a 8 kHz**, con el mismo método (Lundeby + integral de Schroeder). Así se dan los T60 de referencia en la literatura de estimación ciega: el ACE Challenge (Eaton et al. 2016) evalúa en banda ancha y en tercios, y Gamper y Tashev (2018) y Löllmann et al. (2010) estiman un único T60 de banda ancha. Diferencia que hay que declarar: ACE obtiene su referencia con el método de Karjalainen et al., porque en sus salas T20/T30 sobreestimaban; aquí se usa el método ISO. El DRR ya coincide con el de ACE (±2,5 ms alrededor del directo). La ec. A.4 de incertidumbre no se aplica a la banda ancha; en tercios se usa B = 0,23·fc.
