@@ -8,3 +8,9 @@ datos/*
 *.flac
 *.npy
 *.pdf
+!docs/guia/guia_uso.pdf
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc

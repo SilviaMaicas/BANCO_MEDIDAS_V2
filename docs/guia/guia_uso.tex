@@ -1,0 +1,973 @@
+% Guía de uso del banco de medidas (interfaz web del laboratorio)
+% Compilar: pdflatex guia_uso.tex  (dos veces, para el índice)
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage[spanish,es-nodecimaldot,es-noshorthands,es-tabla]{babel}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,longtable,tabularx,array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyvrb}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{newunicodechar}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------- caracteres
+\newunicodechar{≥}{\ensuremath{\geq}}
+\newunicodechar{≤}{\ensuremath{\leq}}
+\newunicodechar{±}{\ensuremath{\pm}}
+\newunicodechar{×}{\ensuremath{\times}}
+\newunicodechar{→}{\ensuremath{\rightarrow}}
+\newunicodechar{≈}{\ensuremath{\approx}}
+\newunicodechar{−}{\ensuremath{-}}
+\newunicodechar{°}{\textdegree}
+\newunicodechar{·}{\ensuremath{\cdot}}
+\newunicodechar{√}{\ensuremath{\surd}}
+\newunicodechar{ξ}{\ensuremath{\xi}}
+\newunicodechar{σ}{\ensuremath{\sigma}}
+\newunicodechar{α}{\ensuremath{\alpha}}
+\newunicodechar{ε}{\ensuremath{\varepsilon}}
+\newunicodechar{Δ}{\ensuremath{\Delta}}
+\newunicodechar{λ}{\ensuremath{\lambda}}
+\newunicodechar{‰}{\textperthousand}
+\newunicodechar{³}{\textthreesuperior}
+\newunicodechar{²}{\texttwosuperior}
+\newunicodechar{▶}{\ensuremath{\blacktriangleright}}
+
+% ---------------------------------------------------------------- estilo
+\definecolor{azul}{RGB}{31,78,121}
+\definecolor{verde}{RGB}{30,120,60}
+\definecolor{rojo}{RGB}{170,30,30}
+\definecolor{ambar}{RGB}{190,120,0}
+\definecolor{gris}{RGB}{245,245,245}
+
+\titleformat{\section}{\Large\bfseries\color{azul}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries\color{azul}}{\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.8em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Banco de medidas · Guía de uso}
+\fancyhead[R]{\small TFG · VAP-SIM · ISO 3382 · OmniMic}
+\fancyfoot[C]{\small\thepage}
+\setlength{\headheight}{14pt}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.25}
+
+% nombres de archivo, campos y botones
+\newcommand{\arch}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\boton}[1]{\fcolorbox{gray}{gris}{\small\sffamily #1}}
+\newcommand{\campo}[1]{\textsf{\bfseries #1}}
+\newcommand{\pest}[1]{\textsf{\bfseries\color{azul} #1}}
+
+\newtcolorbox{importante}[1][]{colback=rojo!5,colframe=rojo!70,fonttitle=\bfseries,title=Importante,#1}
+\newtcolorbox{consejo}[1][]{colback=verde!5,colframe=verde!70,fonttitle=\bfseries,title=Consejo,#1}
+\newtcolorbox{nota}[1][]{colback=azul!4,colframe=azul!60,fonttitle=\bfseries,title=Nota,#1}
+\newtcolorbox{limite}[1][]{colback=ambar!6,colframe=ambar!80,fonttitle=\bfseries,title=Limitación actual del programa,#1}
+
+\fvset{frame=single,framesep=6pt,fontsize=\small,rulecolor=\color{gray}}
+
+\begin{document}
+
+% ================================================================ portada
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\Huge\bfseries\color{azul} Banco de medidas\par}
+\vspace{0.6cm}
+{\LARGE Guía de uso de la interfaz web del laboratorio\par}
+\vspace{1.2cm}
+{\large Medidas de salas según UNE-EN ISO 3382-1 y 3382-2\\
+y medidas de altavoces para el simulador VAP-SIM\\
+con el micrófono OmniMic V2\par}
+\vspace{2cm}
+{\large Trabajo Fin de Grado\\ Universidad de Zaragoza\par}
+\vfill
+{\small Versión del programa: rama \arch{claude/peaceful-fermi-671y06}.\\
+Esta guía describe lo que hace el programa; el \emph{porqué} de cada paso y los apartados de\\
+las normas están en \arch{docs/PROTOCOLO.md}. Si los dos documentos no coinciden, manda el protocolo.\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ================================================================
+\section{Qué es el programa y qué hace}
+
+El \emph{banco de medidas} es una aplicación web que se abre en el navegador del PC del laboratorio.
+Sirve para tres cosas:
+
+\begin{enumerate}
+  \item \textbf{Preparar} una sesión de medida: datos de la sala, posiciones de la fuente y del
+        micrófono según la ISO 3382-2, señal de medida y calibración.
+  \item \textbf{Medir}: reproduce la señal de medida por el amplificador (o por el dispositivo que se
+        estudia) y graba a la vez el OmniMic \emph{en crudo}. Nada más grabar, procesa la toma y dice
+        si vale o hay que repetirla.
+  \item \textbf{Analizar}: calcula los parámetros de la sala (T20, T30, EDT, C50, C80, D50, Ts, DRR)
+        por bandas de octava, hace la media espacial que pide la norma y genera el informe de ensayo.
+        También importa lo que se exporta desde el software de OmniMic (respuestas al impulso, ETC y
+        curvas polares).
+\end{enumerate}
+
+\subsection{Las dos rutas de medida}
+
+\begin{description}
+  \item[Ruta cruda (la del programa).] El programa reproduce su propia señal y graba el OmniMic como
+        una tarjeta de sonido USB. Es la única ruta que permite aplicar la ISO 3382: se controla la señal,
+        la deconvolución, los filtros de octava y la evaluación de las curvas. Se usa para las medidas
+        A1, A2, B, C, D y V1.
+  \item[Ruta del software de OmniMic.] Se mide con el programa de Dayton Audio (respuesta en frecuencia,
+        polares, distorsión, ETC) y se \emph{importan} los archivos exportados en la pestaña 6. Se usa para
+        las medidas de altavoces L1 y L2 y para comprobaciones rápidas. El RT60 que da el software de
+        OmniMic se obtiene trazando una recta a mano y \textbf{no} cumple la ISO 3382.
+\end{description}
+
+\begin{importante}
+El software de OmniMic y el banco de medidas \textbf{no pueden usar el micrófono a la vez}. Antes de
+grabar desde el banco, cierra el software de OmniMic.
+\end{importante}
+
+% ================================================================
+\section{Instalación y arranque}
+
+\subsection{La primera vez (Windows, VS Code)}
+
+\begin{enumerate}
+  \item Instala Python 3.10 o posterior y, en VS Code, la extensión \emph{Python} de Microsoft.
+  \item \emph{Archivo › Abrir carpeta…} y elige la carpeta del repositorio (la que contiene
+        \arch{app}, \arch{banco_medidas} y \arch{docs}).
+  \item Abre una terminal (\emph{Terminal › Nuevo terminal}) y crea el entorno:
+\begin{Verbatim}
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+\end{Verbatim}
+        Si PowerShell no deja activar el entorno, ejecuta esto y vuelve a intentarlo:
+\begin{Verbatim}
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+\end{Verbatim}
+\end{enumerate}
+
+\subsection{Cada vez que se usa}
+
+\begin{enumerate}
+  \item Trae la última versión del programa:
+\begin{Verbatim}
+git pull
+\end{Verbatim}
+  \item Arranca la interfaz:
+\begin{Verbatim}
+python -m streamlit run app/laboratorio.py
+\end{Verbatim}
+  \item Se abre el navegador en \arch{http://localhost:8501}. Si no se abre, escribe esa dirección a mano.
+  \item Para cerrar el programa: en la terminal, \textsf{Ctrl+C}.
+\end{enumerate}
+
+\begin{importante}
+\textbf{¿Cómo sé que estoy en la versión nueva?} La pestaña del navegador se llama
+«Banco de medidas VAP-SIM» y a la izquierda aparecen los pasos \emph{1 · Sesión y sala} … \emph{7 ·
+Resultados e informe} y \emph{Protocolo}. La versión vieja (\arch{tfg-altavoces},
+\arch{scripts/protocol_app.py}) tiene pestañas numeradas en horizontal y pide usuario y contraseña.
+Si ves la vieja: cierra con \textsf{Ctrl+C} la terminal donde se ejecuta, abre en VS Code la carpeta
+nueva y arranca \arch{app/laboratorio.py}. Si el puerto 8501 sigue ocupado, la nueva se abrirá en el
+8502: mira la dirección que escribe la terminal.
+\end{importante}
+
+\subsection{Dónde se guardan los datos}
+
+Por defecto, en la carpeta \arch{datos/} dentro del repositorio. Se puede cambiar con la variable de
+entorno \arch{BANCO_DATOS} (por ejemplo, a un disco del laboratorio). La ruta en uso aparece abajo a la
+izquierda, en «Datos en …».
+
+\begin{consejo}
+Las grabaciones \textbf{no se suben a git} (están excluidas en \arch{.gitignore}). Haz copia de la
+carpeta \arch{datos/} al terminar cada jornada. Si el repositorio está dentro de OneDrive, espera a que
+termine de sincronizar antes de apagar el PC y pausa la sincronización mientras mides: OneDrive puede
+bloquear archivos que el programa está escribiendo.
+\end{consejo}
+
+\subsection{La barra lateral}
+
+A la izquierda está siempre:
+\begin{itemize}
+  \item \textbf{Sesión activa}: el código de la sesión con la que se trabaja (y su descripción debajo).
+        Todas las pestañas trabajan sobre la sesión activa; si no hay ninguna, avisan con «Abre o crea una
+        sesión primero».
+  \item \textbf{Paso}: las ocho pestañas. Se recorren en orden la primera vez; después se puede saltar a
+        cualquiera.
+  \item \textbf{Datos en …}: la carpeta donde se guarda todo.
+\end{itemize}
+
+% ================================================================
+\section{Vocabulario: qué significa cada palabra}
+
+Estas palabras se usan siempre con el mismo significado en el programa, en el protocolo y en la memoria.
+
+\begin{longtable}{>{\bfseries}p{3.4cm}p{12cm}}
+\toprule
+Término & Significado \\
+\midrule
+\endhead
+Sesión & Una jornada de medida en \emph{una} sala con \emph{un} montaje. Tiene un código
+  (\arch{S01}, \arch{S02}…) y una carpeta propia. Si cambias de sala, es otra sesión. \\
+Sala & El recinto que se mide, con sus dimensiones interiores (largo $x$, ancho $y$, alto $z$),
+  su volumen y su estado (mobiliario, puertas, climatización). \\
+Origen de coordenadas & La esquina del suelo desde la que se miden todas las posiciones, como en
+  VAP-SIM: $(0,0,0)$. $x$ a lo largo, $y$ a lo ancho, $z$ hacia arriba. Se elige una esquina y se anota
+  cuál es (foto o plano). \\
+Plan & Las posiciones de fuente y de micrófono de la medida A1 y el método ISO (control, ingeniería
+  o precisión). \\
+Posición de fuente & Un punto donde se coloca la fuente: \arch{F1}, \arch{F2}… Su altura es la del
+  \emph{centro acústico} de la fuente (1,5 m en A1). \\
+Posición de micrófono & Un punto donde se coloca el OmniMic: \arch{M1}, \arch{M2}… Su altura es la de
+  la cápsula (1,2 m en A1). \\
+Combinación & Una pareja fuente–micrófono, por ejemplo \arch{F1-M3}. La norma cuenta combinaciones
+  \emph{independientes}. \\
+Orientación & Giro de la fuente sobre su eje vertical, en grados: en A1 el dodecaedro se mide a
+  0°, 24° y 48°; en otras medidas, el giro del dispositivo. \\
+Medida & El tipo de experimento: A1, A2, B, C1, C2, D, L1, L2, V1 (sección~\ref{sec:medidas}). \\
+Toma & Una grabación completa del archivo de medida en una combinación y orientación. Se numeran
+  \arch{t1}, \arch{t2}… \\
+Archivo de medida & El WAV que se reproduce en cada toma (\arch{medida_v1.wav}): 3 marcadores y
+  4 barridos. Es el mismo para todas las medidas. \\
+Barrido & Senoidal exponencial de 20 Hz a 20 kHz y unos 10 s. De cada barrido se obtiene una
+  respuesta al impulso. \\
+Marcador & Barrido corto (0,5 s, 500 Hz–10 kHz) que sirve para medir la deriva de reloj. Hay tres. \\
+Deriva de reloj & Diferencia de velocidad entre el reloj de la tarjeta que reproduce y el del
+  OmniMic, en ppm. Siempre existe porque son dos aparatos; el programa la mide y la corrige. \\
+RIR & Respuesta al impulso de la sala (\emph{room impulse response}). \\
+Modo simulado & Modo de práctica: en vez de grabar, el programa genera una grabación sintética. Las
+  tomas simuladas llevan \arch{"ruta_captura": "simulado"} en su JSON. \\
+Toma válida & Toma que supera todas las comprobaciones graves (marca roja \texttt{X} si no). \\
+Toma descartada & Toma que se ha marcado como no válida a mano. No se borra; deja de contar. \\
+d\textsubscript{min} & Distancia mínima entre fuente y micrófono en A1, ISO 3382-2 ec.~(1):
+  $d_{\min} = 2\sqrt{V/(c\,\hat T)}$. \\
+JND & Diferencia apenas perceptible (ISO 3382-1 tabla A.1): 5 \% para EDT y T, 1 dB para C50/C80,
+  0,05 para D50, 10 ms para Ts. \\
+\bottomrule
+\end{longtable}
+
+% ================================================================
+\section{Cómo se llaman las cosas}\label{sec:nombres}
+
+El nombre de cada archivo lleva toda la información para saber de dónde viene sin abrirlo. El programa
+lo genera solo a partir de lo que eliges en la pestaña 5, pero lo que escribes en los campos
+\emph{forma parte del nombre}, así que hay que seguir estas reglas.
+
+\subsection{Regla general}
+
+\begin{importante}
+En códigos y nombres que van a un archivo solo se permiten \textbf{letras sin tilde (A–Z, a–z),
+números (0–9) y guiones (-)}. \textbf{Nada de espacios, guiones bajos (\_), tildes, eñes ni puntos.}
+Si no se cumple, el programa avisa y no deja medir. Ejemplo de error real:
+\texttt{Nombre no válido:} \arch{PRUEBA FUNCIONAMIENTO_A1_dodeca_F1_M1_000_t1}
+(el código de sesión tenía un espacio).
+\end{importante}
+
+\subsection{Nombre de una toma}
+
+\begin{center}
+\large\arch{<sesion>_<medida>_<fuente>_<pos.fuente>_<pos.mic>_<orient>_t<toma>}
+\end{center}
+
+\begin{longtable}{>{\bfseries}p{2.4cm}p{4.0cm}p{8.4cm}}
+\toprule
+Parte & Formato & Cómo se rellena \\
+\midrule
+\endhead
+sesion & \arch{S} + 2 cifras & \arch{S01}, \arch{S02}… Se escribe en la pestaña 1. Lo que quieras
+  explicar («Prueba de funcionamiento», «Despacho 1.07») va en \campo{Descripción}, no en el código. \\
+medida & \arch{A1}, \arch{A2}, \arch{B}, \arch{C1}, \arch{C2}, \arch{D}, \arch{L1}, \arch{L2}, \arch{V1}
+  & Se elige en la lista \campo{Medida} de la pestaña 5. \\
+fuente & texto corto & Qué emite el sonido. Ver tabla~\ref{tab:fuentes}. \\
+pos.fuente & \arch{F1}, \arch{F2}… & Se elige en \campo{Pos. fuente}; sale de la tabla de fuentes del
+  plan. \arch{Fx} = posición que no está en el plan. \\
+pos.mic & \arch{M1}, \arch{M2}… & Se elige en \campo{Pos. micrófono}; sale de la tabla de micrófonos
+  del plan. \arch{Mx} = posición que no está en el plan. \\
+orient & 3 cifras, en grados & \arch{000}, \arch{024}, \arch{048} (A1); \arch{000}, \arch{015},
+  \arch{030}… \arch{345} en las demás. Se elige en \campo{Orientación}. \\
+toma & \arch{t} + número & Lo pone el programa: la siguiente libre para esa combinación
+  (también cuenta las descartadas, así nunca se sobrescribe nada). \\
+\bottomrule
+\end{longtable}
+
+\textbf{Ejemplos:}
+\begin{itemize}
+  \item \arch{S01_A1_dodeca_F1_M3_024_t2.wav}: sesión S01, medida de sala normalizada, dodecaedro en F1,
+        micrófono en M3, dodecaedro girado 24°, segunda toma.
+  \item \arch{S03_B_portatil-hp_Fx_Mx_000_t1.wav}: altavoz del portátil HP en la sala, en la geometría
+        de la comparación, primera toma.
+  \item \arch{S04_D_movil-a52_Fx_Mx_090_t1.wav}: móvil sin sala, girado 90°.
+\end{itemize}
+
+\subsection{Nombres de fuente recomendados}
+
+El campo \campo{Fuente} es libre, pero hay que usar \emph{siempre el mismo nombre} para el mismo
+aparato en todas las sesiones, o no se podrán comparar. Propuesta:
+
+\begin{table}[h]
+\centering
+\caption{Nombres de fuente}\label{tab:fuentes}
+\begin{tabular}{>{\ttfamily}l l}
+\toprule
+\textrm{Nombre} & Aparato \\
+\midrule
+dodeca & Fuente dodecaédrica (medidas A1 y A2) \\
+refpeq & Fuente pequeña de referencia (A2, C1, C2) \\
+portatil-<modelo> & Portátil, p.\ ej.\ \arch{portatil-hp}, \arch{portatil-lenovo} \\
+altavozint-<modelo> & Altavoz inteligente, p.\ ej.\ \arch{altavozint-echo} \\
+movil-<modelo> & Teléfono móvil, p.\ ej.\ \arch{movil-a52} \\
+bt-<modelo> & Altavoz Bluetooth (por cable o reproducción local) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Usa minúsculas, sin tildes. El \texttt{<modelo>} es una palabra corta que identifique el aparato;
+anota el modelo completo y el número de serie en \campo{Resto de equipos} de la sesión.
+
+\subsection{Nombres de posición}
+
+\begin{itemize}
+  \item Fuentes: \arch{F1}, \arch{F2}, \arch{F3}… Micrófonos: \arch{M1}, \arch{M2}… Si en la tabla
+        dejas el nombre vacío, el programa los numera solo.
+  \item Un asterisco (\arch{M3*}) en la sugerencia automática significa que se ha tenido que relajar la
+        separación de 2 m. El asterisco no pasa al nombre del archivo.
+  \item \arch{Fx} y \arch{Mx}: posiciones fuera del plan (medidas A2, B, C, D, V1).
+\end{itemize}
+
+\subsection{Archivos exportados desde el software de OmniMic}
+
+El programa los guarda con el nombre que tengan, en la carpeta \arch{omnimic/} de la sesión. Para que se
+sepa de qué toma son, usa el mismo esquema que las tomas con un sufijo:
+
+\begin{longtable}{p{4.8cm}p{10.4cm}}
+\toprule
+Qué & Nombre \\
+\midrule
+\endhead
+Respuesta al impulso (WAV) & \arch{S01_D_movil-a52_Fx_Mx_000_t1_ir.wav} \\
+ETC (Reverb/ETC, texto) & \arch{S01_A1_dodeca_F1_M1_000_t1_etc.eto} \\
+Serie polar horizontal (FRD) & Base \arch{S01_L1_movil-a52_H_} con \emph{Save Curve to Text File
+  (auto-increment)}: OmniMic añade el ángulo al final, \arch{S01_L1_movil-a52_H_-30.frd}. \\
+Serie polar vertical (FRD) & Igual con \arch{_V_}. \\
+Distorsión (L2) & \arch{S01_L2_movil-a52_66dB_thd.frd}, \arch{S01_L2_movil-a52_72dB_thd.frd} y \arch{S01_L2_movil-a52_60dB_thd.frd} (nivel de uso, +6 dB y −6 dB) \\
+\bottomrule
+\end{longtable}
+
+\begin{importante}
+En las curvas polares, el programa (igual que OmniMic) toma como ángulo \textbf{el último número del
+nombre del archivo}. Por eso la base debe terminar en \arch{_H_} o \arch{_V_} y no en un número.
+Desactiva el suavizado antes de guardar.
+\end{importante}
+
+\subsection{Carpetas y archivos de una sesión}
+
+\begin{Verbatim}
+datos/S01/
+  sesion.json             sala, condiciones, equipos, modelo de OmniMic
+  plan.json               método ISO, posiciones, combinaciones, d_min
+  senal/medida_v1.wav     archivo de medida (+ medida_v1.json)
+  calibracion/
+    sensibilidad.json     dBFS/Pa del OmniMic
+    ruido_fondo.json      ruido de fondo por octavas
+  tomas/
+    S01_A1_..._t1.wav     grabación cruda (no se modifica nunca)
+    S01_A1_..._t1.json    posiciones, equipos, condiciones, incidencias
+    S01_A1_..._t1.res.json  resultados y comprobaciones (se recalculan)
+    S01_A1_..._t1.rir.npy   respuesta al impulso promediada
+  omnimic/                exportaciones del software de OmniMic
+  resultados/             A1_T20.png, A1_resultados.json, informe_A1.md
+\end{Verbatim}
+
+\begin{nota}
+Los \arch{.wav} de \arch{tomas/} son los datos originales: no se editan, no se renombran y no se borran.
+Una toma mala se \emph{descarta} desde el programa (queda \arch{"descartada": true} en su JSON) y se graba
+otra. Los \arch{.res.json} y \arch{.rir.npy} se pueden borrar sin miedo: el programa los vuelve a calcular.
+\end{nota}
+
+% ================================================================
+\section{Una jornada de medida, de principio a fin}
+
+Resumen del orden de trabajo. Cada paso se explica en la pestaña correspondiente.
+
+\begin{enumerate}
+  \item \textbf{Antes de ir}: \arch{git pull}; comprobar que arranca; hoja de campo 1 impresa
+        (pestaña \pest{Protocolo}).
+  \item \textbf{En la sala}: medir dimensiones con el láser, elegir la esquina origen, anotar materiales,
+        hacer fotos desde las cuatro esquinas, cerrar puertas y ventanas, apagar la climatización.
+  \item \pest{1 · Sesión y sala}: crear la sesión con su código, dimensiones, T estimado, temperatura,
+        humedad y equipos.
+  \item \pest{2 · Plan de posiciones}: método, fuentes, micrófonos; \boton{Guardar plan} cuando diga
+        «cumple». Marcar las posiciones en el suelo con cinta.
+  \item \pest{3 · Señal de medida}: comprobar la señal; si hay medida B, descargar el WAV al dispositivo.
+  \item \pest{4 · Calibración}: sensibilidad y 30 s de ruido de fondo. Desde aquí, \textbf{no se toca la
+        ganancia de entrada}.
+  \item \pest{5 · Captura}: una toma de prueba para ajustar el nivel; después todas las tomas del plan
+        (2 fuentes × 3 micrófonos × 3 orientaciones en ingeniería), repitiendo las que salgan en rojo.
+  \item Medidas A2, B, C, D, V1 si tocan en la sesión (misma pestaña, otra \campo{Medida}).
+  \item \pest{6 · Importar OmniMic}: si se han hecho medidas con el software de OmniMic.
+  \item \pest{7 · Resultados e informe}: procesar, revisar e informe.
+  \item \textbf{Al terminar}: temperatura y humedad finales en la pestaña 1; copia de \arch{datos/}.
+\end{enumerate}
+
+\begin{consejo}
+Para practicar sin equipo: activa \campo{Modo simulado} en las pestañas 4 y 5 y recorre todo el flujo.
+Se aprende en diez minutos y no estropea nada (usa una sesión de prueba, p.\ ej.\ \arch{S99} con
+descripción «Práctica»).
+\end{consejo}
+
+% ================================================================
+\section{Pestaña 1 · Sesión y sala}
+
+\textbf{Para qué sirve:} crear la sesión, abrir una existente y guardar los datos de la sala y de las
+condiciones. Todo lo demás depende de esto: d\textsubscript{min}, la frecuencia de muestreo y los datos
+que se copian en cada toma.
+
+\subsection{Abrir una sesión (columna derecha)}
+\begin{enumerate}
+  \item En \campo{Sesiones} elige el código.
+  \item Pulsa \boton{Abrir}. La barra lateral muestra «Sesión activa: S0x».
+\end{enumerate}
+
+\subsection{Crear o editar una sesión (columna izquierda)}
+
+Si hay una sesión activa, el formulario sale relleno con sus datos; si cambias algo y guardas, se
+actualiza. Si escribes un código nuevo, se crea una sesión nueva con esos datos.
+
+\begin{longtable}{>{\bfseries}p{4cm}p{11.2cm}}
+\toprule
+Campo & Qué poner \\
+\midrule
+\endhead
+Código (S01, S02…) & Una \arch{S} y dos cifras. Correlativo: el programa propone el siguiente libre.
+  \textbf{No} pongas palabras ni espacios. \\
+Descripción & Texto libre: «Prueba de funcionamiento», «Despacho 1.07 – medida A completa»… \\
+Sala & Nombre de la sala como aparecerá en el informe. \\
+Ubicación & Edificio y universidad. \\
+Largo x / Ancho y / Alto z (m) & Dimensiones \emph{interiores} medidas con láser, con dos decimales.
+  $x$ es la dirección del largo desde la esquina origen. Si la sala no es un paralelepípedo, pon las
+  de la caja que mejor la represente y anota las diferencias en \campo{Estado de la sala}. \\
+T estimado (s) & Tiempo de reverberación esperado a frecuencias medias. Sirve para d\textsubscript{min}
+  y para la incertidumbre prevista. Si no lo sabes: 0,5 s para un despacho amueblado, 0,8–1 s para un
+  aula. Se puede corregir después de la primera toma con el T20 medido a 500–1000 Hz. \\
+Estado de la sala & Mobiliario, puertas, ventanas, cortinas, climatización. Va al informe (ISO 3382-2
+  §9.2 e). \\
+Temperatura (°C), Humedad (\%) & Al empezar, con el termohigrómetro. Se copian en cada toma.
+  Si cambian más de 1 °C o 5 \% durante la sesión, actualízalas aquí antes de las siguientes tomas. \\
+Personas en la sala & Normalmente 1 (el operador), quieto y siempre en el mismo sitio. \\
+Modelo de OmniMic & \arch{V2} (el del TFG; 48 kHz) o \arch{40k} (96 kHz). Fija la frecuencia de muestreo
+  de toda la sesión. \\
+N.º de serie de OmniMic & El de la etiqueta del micrófono (también es el nombre de su archivo de
+  calibración \arch{.omm}). \\
+Resto de equipos & Modelo y número de serie de fuente, amplificador (y su ganancia), interfaz de audio,
+  dispositivos bajo prueba, calibrador, láser. \\
+Operador/a & Quién mide. \\
+\bottomrule
+\end{longtable}
+
+Pulsa \boton{Guardar sesión}. Sale «Sesión S0x guardada en …» con la carpeta.
+
+\subsection{Estimaciones previas}
+Debajo aparecen cuatro valores calculados con la sala:
+\begin{description}
+  \item[Volumen] largo × ancho × alto.
+  \item[d\textsubscript{min}] distancia mínima fuente–micrófono para A1 (ISO 3382-2 ec.~1).
+  \item[Distancia crítica] donde el sonido directo y el reverberante tienen el mismo nivel (fuente
+        omnidireccional). Orientativa.
+  \item[Frecuencia de Schroeder] por debajo de ella mandan los modos de la sala y los resultados varían
+        mucho de una posición a otra (típico en 125 Hz en salas pequeñas).
+\end{description}
+
+\subsection{Si el código no es válido}
+Si una sesión antigua tiene un código no válido (por ejemplo «PRUEBA FUNCIONAMIENTO»), al abrirla sale
+un aviso en rojo, un campo \campo{Nuevo código} y el botón \boton{Cambiar el código}. Cambia el nombre de
+la carpeta y guarda el nombre antiguo como descripción. Solo funciona si la sesión aún no tiene tomas. Si
+Windows no deja renombrar la carpeta (OneDrive sincronizando), pausa OneDrive o crea una sesión nueva.
+
+% ================================================================
+\section{Pestaña 2 · Plan de posiciones}
+
+\textbf{Para qué sirve:} decidir dónde van la fuente y el micrófono en la medida A1 y comprobar que se
+cumple la ISO 3382-2 antes de medir.
+
+\subsection{Método}
+\begin{longtable}{>{\bfseries}l c c c l}
+\toprule
+Método & Combinaciones & Fuentes & Micrófonos & Precisión nominal (octavas) \\
+\midrule
+control & ≥ 2 & ≥ 1 & ≥ 2 & 10 \% \\
+ingenieria & ≥ 6 & ≥ 2 & ≥ 2 & 5 \% \\
+precision & ≥ 12 & ≥ 2 & ≥ 3 & 2,5 \% \\
+\bottomrule
+\end{longtable}
+Para el TFG se usa \textbf{ingeniería} (es lo que pide el documento de VAP-SIM: 2 fuentes y 3–4
+micrófonos). El método de control sigue la corrección ISO 3382-2:2008/Cor.1:2009.
+
+\subsection{Tablas de fuentes y de micrófonos}
+
+Son tablas editables, como una hoja de cálculo:
+\begin{itemize}
+  \item Columnas: \campo{Nombre}, \campo{x (m)}, \campo{y (m)}, \campo{z (m)} y \campo{Nota}
+        (solo para ti; no se guarda en el plan).
+  \item \textbf{Añadir}: escribe en la última fila vacía. La $z$ sale ya puesta: 1,5 m en fuentes,
+        1,2 m en micrófonos.
+  \item \textbf{Borrar}: selecciona la fila (casilla de la izquierda) y pulsa la papelera.
+  \item \textbf{Pegar desde Excel}: copia varias filas con las columnas en el mismo orden y pégalas en
+        la tabla.
+  \item No se aceptan coordenadas fuera de la sala. Filas sin $x$, $y$ o $z$ no cuentan (avisa).
+\end{itemize}
+
+\textbf{Sugerir posiciones de micrófono:} elige el \campo{Número de posiciones de micrófono} y pulsa el
+botón. Rellena la tabla con posiciones que cumplen d\textsubscript{min}, 2 m entre micrófonos y 1 m a
+las superficies; si no caben, relaja la separación a 1,75 m o 1,5 m y marca la posición con \arch{*}.
+Después puedes retocarlas a mano (por ejemplo, para evitar una mesa).
+
+\subsection{Planta}
+A la derecha se dibuja la sala vista desde arriba: cuadrados rojos = fuentes, con un círculo discontinuo
+de radio d\textsubscript{min}; puntos azules = micrófonos; rectángulo punteado = 1 m a las paredes.
+Ningún micrófono debe quedar dentro de un círculo rojo ni fuera del rectángulo punteado.
+
+\subsection{Mensajes}
+\begin{description}
+  \item[Verde «El plan cumple…»] se puede medir.
+  \item[Rojo (errores)] faltan fuentes, micrófonos o combinaciones; una combinación está más cerca que
+        d\textsubscript{min}; una posición está fuera de la sala. Hay que corregirlo.
+  \item[Ámbar (avisos)] micrófonos a menos de 2 m entre sí (no son independientes); a menos de 1 m de una
+        superficie; alturas distintas de 1,5/1,2 m; posiciones sobre un plano de simetría de la sala o
+        simétricas entre sí. Se puede medir, pero la desviación debe ir al informe.
+\end{description}
+
+\subsection{Incertidumbre prevista de T20}
+Tabla con la incertidumbre relativa de T20 por banda que se espera con el número de combinaciones del
+plan (ISO 3382-2 ec.~A.4) y cuántas combinaciones harían falta para bajar al 5 \%. En 125 Hz suele salir
+alta en salas pequeñas: es normal.
+
+\subsection{Dónde va el micrófono en cada medida}
+Tabla con la distancia, la altura y la norma de cada medida, calculada para esta sala. Ver
+sección~\ref{sec:distancias}.
+
+\begin{importante}
+Pulsa \boton{Guardar plan}. Si cambias de pestaña sin guardar, se pierden los cambios. Después, marca
+cada posición en el suelo con cinta y su nombre (F1, M1…), comprobando con láser y plomada.
+\end{importante}
+
+% ================================================================
+\section{Pestaña 3 · Señal de medida}
+
+\textbf{Para qué sirve:} ver, escuchar y descargar el archivo de medida. Se genera solo la primera vez y
+es el mismo para todas las medidas de la sesión.
+
+\begin{center}
+\begin{tabular}{l l p{8.2cm}}
+\toprule
+Tramo & Duración & Contenido \\
+\midrule
+Silencio inicial & 1 s & — \\
+Marcador 1 & 0,5 s & barrido 500 Hz–10 kHz \\
+Silencio & 1 s & — \\
+Barridos 1 y 2 & 2 × (10 + 2) s & barrido exponencial sincronizado 20 Hz–20 kHz + 2 s de silencio \\
+Marcador 2 & 0,5 s & como el 1 \\
+Silencio & 1 s & — \\
+Barridos 3 y 4 & 2 × (10 + 2) s & como los 1 y 2 \\
+Marcador 3 & 0,5 s & como el 1 \\
+Silencio final & 1 s & — \\
+\midrule
+Total & ≈ 53,6 s & pico a −3 dBFS \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item El reproductor permite escucharlo (baja el volumen: los barridos suenan fuerte).
+  \item \boton{Descargar WAV}: para la medida B, se copia al dispositivo bajo prueba y se reproduce allí
+        con un reproductor que no remuestree ni normalice, con las «mejoras de audio» desactivadas. Por
+        Bluetooth no se miden respuestas al impulso (el códec y la latencia variable las estropean).
+  \item El desplegable JSON muestra los datos exactos (duración de cada barrido, muestras donde empieza
+        cada uno). Se guardan en \arch{senal/medida_v1.json}.
+\end{itemize}
+
+\begin{nota}
+Los 2 s de silencio tras cada barrido bastan para salas con T ≤ 0,7 s. Si la sala tiene T > 1 s, hay
+que regenerar la señal con más silencio (pídelo: hoy no se puede desde la interfaz).
+\end{nota}
+
+% ================================================================
+\section{Pestaña 4 · Calibración}
+
+\textbf{Para qué sirve:} saber cuántos dBFS da el OmniMic por cada pascal (sensibilidad), para pasar los
+niveles a dB SPL, y medir el ruido de fondo de la sala.
+
+\subsection{Selector de dispositivos}
+Arriba, igual que en la pestaña 5:
+\begin{itemize}
+  \item \campo{Modo simulado (sin hardware)}: activado si no hay tarjeta o no se encuentra el OmniMic.
+        Desactívalo para medir de verdad.
+  \item \campo{Entrada (OmniMic)}: el programa elige el OmniMic, preferiblemente la versión
+        \arch{[Windows WASAPI]}. Si sale en rojo «La entrada elegida no es el OmniMic», no está conectado o
+        no se ha elegido bien.
+  \item \campo{Salida (interfaz → amplificador)}: la tarjeta que alimenta el amplificador.
+  \item \campo{Modo exclusivo}: déjalo activado (Windows no remuestrea ni aplica efectos). Desactívalo
+        solo si el dispositivo no se deja abrir, y anótalo en \campo{Incidencias}.
+  \item Debajo, «Entrada y salida se pueden abrir a esta frecuencia de muestreo» o, si no, un mensaje en
+        rojo con lo que hay que revisar (sección~\ref{sec:problemas}).
+\end{itemize}
+
+\subsection{Sensibilidad}
+Elige la \campo{Referencia}:
+
+\paragraph{Calibrador 94 dB a 1 kHz (con adaptador).} El método bueno, si hay calibrador con un adaptador
+para la cápsula del OmniMic.
+\begin{enumerate}
+  \item Coloca el calibrador en el OmniMic y enciéndelo.
+  \item Pulsa \boton{Grabar 10 s de referencia}.
+  \item Sale «Sensibilidad: −xx,xx dBFS/Pa». Queda guardada en \arch{calibracion/sensibilidad.json}.
+\end{enumerate}
+
+\paragraph{Cruzada con el medidor SPL de OmniMic.} Si no hay calibrador, se toma como referencia la
+calibración de fábrica del OmniMic.
+\begin{enumerate}
+  \item Pulsa \boton{Descargar tono de 1 kHz (60 s, WAV)} y reprodúcelo en bucle con un reproductor
+        (VLC, Windows Media) por la cadena de medida (amplificador y fuente), sin tocar el volumen.
+  \item Con el tono sonando, abre el software de OmniMic, pestaña \emph{SPL Meter}, ponderación Z
+        («flat»). Espera a que el nivel se estabilice y escríbelo en \campo{Nivel leído en OmniMic (dB SPL)}.
+  \item Cierra el software de OmniMic (el tono sigue sonando) y pulsa \boton{Grabar 10 s de referencia}.
+\end{enumerate}
+
+\begin{importante}
+A partir de aquí \textbf{no se toca la ganancia de entrada del OmniMic en Windows} ni el volumen de la
+tarjeta: la sensibilidad dejaría de valer. Si se toca, hay que repetir la calibración.
+\end{importante}
+
+\subsection{Ruido de fondo}
+Con la sala en las condiciones de medida (puertas cerradas, nadie hablando, amplificador encendido pero
+sin señal), pulsa \boton{Grabar ruido de fondo}. Graba 30 s y dibuja el nivel por octavas, en dB SPL si
+hay sensibilidad o en dBFS si no. Se guarda en \arch{calibracion/ruido_fondo.json}. Sirve para comprobar
+que habrá rango dinámico suficiente y para el modelo de ruido de VAP-SIM.
+
+% ================================================================
+\section{Pestaña 5 · Captura}
+
+\textbf{Para qué sirve:} grabar las tomas. Es la pestaña que más se usa.
+
+\subsection{Qué hace exactamente \boton{▶ Medir}}
+\begin{enumerate}
+  \item Empieza a grabar el OmniMic.
+  \item Espera 2 s y reproduce el archivo de medida (≈ 54 s) por la salida elegida.
+  \item Sigue grabando 2 s más y para.
+  \item Guarda la grabación cruda (\arch{.wav}) y sus datos (\arch{.json}).
+  \item Procesa la toma:
+    \begin{enumerate}
+      \item localiza los tres marcadores, mide la deriva de reloj (ppm), comprueba que es constante y la
+            corrige;
+      \item obtiene una respuesta al impulso de cada uno de los 4 barridos (y los armónicos de distorsión);
+      \item alinea las 4 por el sonido directo y las promedia; comprueba que el promedio no altera la
+            respuesta (ISO 3382-2 §5.3.2);
+      \item calcula por octavas, de 125 Hz a 8 kHz: EDT, T20, T30, C50, C80, D50, Ts, DRR y rango dinámico.
+    \end{enumerate}
+  \item Muestra si la toma es válida y por qué.
+\end{enumerate}
+
+Mientras tanto: \textbf{silencio en la sala}, nadie se mueve, y protección auditiva si la fuente está
+fuerte.
+
+\subsection{Campos}
+\begin{longtable}{>{\bfseries}p{3.6cm}p{11.6cm}}
+\toprule
+Campo & Qué poner \\
+\midrule
+\endhead
+Medida & El tipo de medida (sección~\ref{sec:medidas}). \\
+Fuente & El nombre de la fuente (tabla~\ref{tab:fuentes}). Por defecto \arch{dodeca} en las medidas A y
+  \arch{disp} en las demás: cámbialo por el nombre del dispositivo. \\
+Pos. fuente / Pos. micrófono & Las posiciones del plan, o \arch{Fx}/\arch{Mx} si no están en él. \\
+Orientación (°) & En A1: 0, 24 o 48 (marca en la base del dodecaedro). En las demás: giro del dispositivo,
+  de 15 en 15°. \\
+Toma & Lo calcula el programa (no se escribe). \\
+Personas en la sala & Las que haya durante esta toma. \\
+Volumen del dispositivo & En B, D, L y V1: posición del control de volumen (p.\ ej.\ «8/16», «50 \%»).
+  Vacío en A1. \\
+Incidencias & Cualquier cosa rara: un ruido, alguien que entró, modo exclusivo desactivado… \\
+\bottomrule
+\end{longtable}
+
+\subsection{Recuadro «Micrófono para …»}
+Al elegir la medida aparece un recuadro con la distancia, la altura y la norma de esa medida
+(sección~\ref{sec:distancias}). Si las posiciones elegidas están en el plan, comprueba sus coordenadas:
+\begin{itemize}
+  \item En A1: distancia ≥ d\textsubscript{min}, micrófono a ≥ 1 m de la superficie más cercana, alturas
+        de 1,2 y 1,5 m, y ≥ 2 m a los demás micrófonos.
+  \item En C2, D y L1: que la distancia sea la nominal (con su tolerancia).
+\end{itemize}
+Debajo aparece el nombre con el que se guardará la toma. \textbf{Léelo antes de medir.}
+
+\subsection{Resultado de la toma}
+\paragraph{Mensaje principal.} Verde «Toma válida» o rojo «Toma NO válida: repetir (no se corrige)».
+Una toma mala \textbf{se repite}; nunca se arregla después.
+
+\paragraph{Tabla de comprobaciones.} Cada fila tiene una marca: verde (bien), roja (grave: invalida la
+toma) o ámbar (aviso: la toma vale, pero conviene corregir).
+
+\begin{longtable}{>{\bfseries}p{3.9cm}p{3.6cm}p{7.6cm}}
+\toprule
+Comprobación & Criterio & Si falla \\
+\midrule
+\endhead
+Recorte & pico < −0,5 dBFS & La señal satura. Baja el volumen del amplificador (no la ganancia de entrada). \\
+Nivel de pico (aviso) & entre −12 y −6 dBFS & Ajusta el volumen del amplificador con una toma de prueba. \\
+Deriva de reloj & |ε| < 500 ppm & Las frecuencias de muestreo no coinciden: pon todo a 48 kHz en Windows. \\
+Deriva constante & marcador central a < 0,5 muestras & Windows está remuestreando o se han perdido
+  muestras: activa el modo exclusivo, cierra otros programas de audio, desactiva el ahorro de energía USB. \\
+Repetibilidad entre barridos & < 0,5 dB por octava & Algo ha cambiado durante la toma: ruido, alguien se
+  movió, puerta. Repite. \\
+Promedio sin alterar T & ≤ 1 JND (5 \%) & El promedio de los barridos cambia los resultados: deriva mal
+  corregida. Repite; si sigue, revisa la deriva. \\
+Promedio sin alterar el directo & ≤ 0,5 dB en los primeros 80 ms & Igual que la anterior. \\
+Rango dinámico por banda & ≥ 45 dB (250 Hz–4 kHz), ≥ 35 dB (125 Hz, 8 kHz) & Poca señal o mucho ruido:
+  sube el volumen del amplificador (sin recortar), reduce el ruido. En 125 Hz y 8 kHz es solo aviso. \\
+2.º armónico & ≥ 40 dB por debajo & La fuente distorsiona: baja el volumen. Aviso (no grave) en D y L2. \\
+\bottomrule
+\end{longtable}
+
+\paragraph{Gráficas.} A la izquierda, la respuesta al impulso en dB (debe verse un directo nítido y una
+caída limpia hasta el ruido). A la derecha, las curvas de decaimiento de Schroeder en cuatro bandas
+(deben ser casi rectas).
+
+\paragraph{Tabla de parámetros.} T20, T30, EDT, C50, D50, DRR y rango dinámico por banda. Un hueco
+significa que ese valor no es válido en esa banda (por ejemplo, T30 sin 45 dB de rango dinámico).
+
+\paragraph{\boton{Marcar como descartada}.} Para una toma que parecía buena pero se sabe que no lo es
+(alguien abrió la puerta). Deja de contar en los resultados. Después graba otra: el número de toma sube solo.
+
+\subsection{Progreso del plan (medida A1)}
+Abajo, una tabla con cada combinación y las orientaciones 0°, 24° y 48°: una marca verde en las que ya
+tienen toma. Sirve para no dejarse ninguna.
+
+\subsection{Cuántas tomas}
+\begin{itemize}
+  \item A1 en ingeniería: 2 fuentes × 3 micrófonos × 3 orientaciones = 18 tomas, como mínimo una por
+        casilla. En la primera combinación, 3 tomas para comprobar la repetibilidad.
+  \item A2, B, C, D: al menos 3 tomas por posición (documento de VAP-SIM §10).
+\end{itemize}
+
+% ================================================================
+\section{Pestaña 6 · Importar OmniMic}
+
+\textbf{Para qué sirve:} procesar con el mismo código lo que se exporta desde el software de OmniMic.
+Los archivos se copian a \arch{omnimic/} de la sesión.
+
+\subsection{IR exportada (WAV)}
+\begin{enumerate}
+  \item En el software de OmniMic, \emph{Frequency Response}: clic derecho sobre la gráfica de la
+        respuesta al impulso → guardar como WAV. Son unos 620 ms con el 0 en el pico.
+  \item Arrástralo a \campo{IR de OmniMic (.wav)} (se pueden subir varios).
+  \item Sale la gráfica y la tabla por bandas. Si la IR es demasiado corta para el T de la sala, avisa:
+        con 620 ms solo hay decaimiento suficiente para T pequeños.
+\end{enumerate}
+
+\subsection{ETC y primeras reflexiones}
+\begin{enumerate}
+  \item En el software de OmniMic, \emph{Reverb/ETC} → guardar la curva como texto (\arch{.eto}). También
+        se puede subir una IR en WAV y el programa calcula su ETC.
+  \item Sube el archivo en \campo{ETC de OmniMic (.eto) o IR (.wav)}. Sale: número de puntos, duración,
+        suavizado y banda usada por OmniMic.
+  \item Tabla de EDT, T20, T30, C50, C80, D50 y rango dinámico \textbf{de banda ancha y orientativos}:
+        la ETC está suavizada y no se puede separar en octavas como pide la ISO.
+  \item Elige \campo{Fuente} y \campo{Micrófono} del plan (o escribe sus coordenadas en la tabla) y el
+        \campo{Orden} de reflexiones (1 = una sola reflexión; 2 = también dobles en las paredes).
+  \item En la tabla de objetos, una fila por mesa: \campo{x1}, \campo{x2}, \campo{y1}, \campo{y2} (bordes del
+        tablero) y \campo{altura}.
+  \item Gráfica: la ETC; puntos verdes = picos detectados; líneas rojas = reflexiones previstas de primer
+        orden; grises = de segundo orden.
+  \item Tabla: para cada pico, retardo (ms), camino extra (m), nivel (dB) y la \campo{Superficie} que lo
+        explica, con el error y otras candidatas.
+\end{enumerate}
+\begin{nota}
+Con el suavizado de 1 ms de OmniMic no se separan reflexiones a menos de unos 34 cm de diferencia de
+camino. Si un pico no tiene superficie, puede ser un objeto no introducido (silla, armario) o una
+reflexión de orden mayor.
+\end{nota}
+
+\subsection{Serie polar en FRD}
+\begin{enumerate}
+  \item En el software de OmniMic, con \emph{Save Curve to Text File (auto-increment)} y la base de nombre
+        de la sección~\ref{sec:nombres}, guarda una curva por ángulo, sin suavizado.
+  \item Sube todas a la vez (mínimo 3) en \campo{Curvas .frd}.
+  \item Sale un mapa de colores (ángulo frente a frecuencia, dB respecto a 0°) y una tabla por bandas de
+        octava.
+  \item \boton{Descargar patrón por bandas (JSON para VAP-SIM)}: el patrón de directividad del altavoz.
+\end{enumerate}
+
+% ================================================================
+\section{Pestaña 7 · Resultados e informe}
+
+\textbf{Para qué sirve:} juntar todas las tomas válidas de una medida y obtener los resultados de la sala
+y el informe de ensayo.
+
+\begin{enumerate}
+  \item Elige la \campo{Medida} (A1 para los resultados ISO).
+  \item Pulsa \boton{Procesar todas las tomas}. Procesa las que falten (puede tardar un minuto) y
+        descarta las no válidas y las marcadas como descartadas.
+  \item «Combinaciones válidas: N — tomas por combinación: …». Comprueba que N es el del plan.
+\end{enumerate}
+
+\subsection{Cómo se promedia (lo que pide la norma)}
+\begin{enumerate}
+  \item \textbf{Dentro de cada toma}: promedio de los 4 barridos tras corregir la deriva, verificado
+        (ISO 3382-2 §5.3.2).
+  \item \textbf{Dentro de cada combinación}: media de los parámetros de las tomas válidas y de las
+        orientaciones (ISO 3382-2 §5.2.2; ISO 3382-1 A.4).
+  \item \textbf{En la sala}: media aritmética de T20 y T30 de todas las combinaciones, con su desviación
+        típica (ISO 3382-2 §8 a).
+  \item \textbf{EDT, C50, C80, D50, Ts y DRR no se promedian en la sala}: describen cada posición
+        (ISO 3382-1 A.5) y se dan en tablas por combinación.
+\end{enumerate}
+
+\subsection{Qué aparece}
+\begin{itemize}
+  \item Tabla del recinto: T20 y T30 por banda (media ± σ) y la incertidumbre de T20 según la ec.~A.4.
+  \item Gráfica de T20 (frecuencia en escala logarítmica, T desde 0), como pide la ISO 3382-2 §9.1.
+  \item Tablas por posición: EDT, C50, C80, D50, Ts y DRR, una fila por combinación.
+\end{itemize}
+
+\subsection{Informe}
+\boton{Generar informe ISO 3382-2 §9.2} escribe \arch{resultados/informe_A1.md} con los apartados a) a o)
+de la norma (recinto, volumen, condiciones, fuente, señal, método, equipos, evaluación de las curvas,
+promedios, resultados, fecha) y las desviaciones. Se puede descargar (Markdown) y copiar a la memoria.
+Revisa a mano los apartados que el programa no puede saber (plano, fuente usada si no es la indicada).
+
+% ================================================================
+\section{Pestaña Protocolo}
+
+Muestra \arch{docs/PROTOCOLO.md} y las hojas de campo:
+\begin{itemize}
+  \item \arch{01_preparacion_sesion.md}: sala, cadena, calibración y comprobación previa.
+  \item \arch{02_medida_A_sala.md}: plan y tomas de A1 y A2.
+  \item \arch{03_medidas_dispositivo.md}: L1, L2, D, B, C y V1.
+\end{itemize}
+En las hojas, cada paso es una casilla que se puede marcar. Las marcas \textbf{no se guardan} al cerrar el
+navegador: para el registro, imprime la hoja y márcala en papel.
+
+% ================================================================
+\section{Qué se elige en cada medida}\label{sec:medidas}
+
+\begin{longtable}{>{\bfseries}p{1.3cm}p{3.4cm}p{2.9cm}p{3.1cm}p{3.1cm}}
+\toprule
+Medida & Qué es & Fuente & Posiciones & Orientación \\
+\midrule
+\endhead
+A1 & Sala, posiciones normalizadas ISO 3382-2 & \arch{dodeca} & F y M del plan & 0, 24 y 48° \\
+A2 & Sala en la geometría de la comparación con VAP-SIM & \arch{refpeq} (o \arch{dodeca}) & \arch{Fx}, \arch{Mx} & 0° \\
+B & Altavoz del dispositivo en la sala & \arch{portatil-hp}… & \arch{Fx}, \arch{Mx}; también M del plan & 0° \\
+C1 & Micrófono MEMS del dispositivo, in situ & \arch{refpeq} & \arch{Fx}, \arch{Mx} & 0° \\
+C2 & Micrófono MEMS por sustitución & \arch{refpeq} & \arch{Fx}, \arch{Mx} & 0, 45, 90, 135, 180° (dispositivo) \\
+D & Altavoz del dispositivo sin sala & \arch{portatil-hp}… & \arch{Fx}, \arch{Mx} & cada 15° \\
+L1 & Respuesta y directividad (semianecoica) & dispositivo & software OmniMic & cada 10° o menos \\
+L2 & Distorsión y compresión & dispositivo & software OmniMic & 0° \\
+V1 & Voz reproducida por el dispositivo & dispositivo & \arch{Fx}, \arch{Mx} & 0° \\
+\bottomrule
+\end{longtable}
+
+\begin{limite}
+\begin{itemize}
+  \item Las posiciones de A2, B, C, D y V1 no están en el plan: se eligen como \arch{Fx}/\arch{Mx} y sus
+        coordenadas \textbf{no} se guardan solas en el JSON de la toma. Anótalas en \campo{Incidencias}
+        («F=(0,50; 3,00; 1,00) M=(0,85; 3,00; 1,20)») y en la hoja de campo.
+  \item En B, el sonido sale del dispositivo, pero \boton{▶ Medir} siempre reproduce también por la salida
+        elegida: elige una salida que no esté conectada a nada (o baja su volumen a cero) y arranca la
+        reproducción en el dispositivo justo después de pulsar el botón (hay 2 s de margen; la toma dura
+        ≈ 58 s, así que el archivo tiene que acabar antes).
+  \item C1, C2 (grabación del propio dispositivo) y V1 (corpus de voz) todavía no tienen su flujo en la
+        interfaz: el programa solo graba el OmniMic con el archivo de medida.
+\end{itemize}
+\end{limite}
+
+% ================================================================
+\section{Distancia del micrófono en cada medida}\label{sec:distancias}
+
+Solo la medida A1 se rige por la ISO 3382. El resto de distancias vienen del documento de VAP-SIM o del
+protocolo del TFG. La tabla de la pestaña 2 da los valores para la sala de la sesión.
+
+\begin{longtable}{>{\bfseries}p{1.3cm}p{5.4cm}p{3.0cm}p{4.4cm}}
+\toprule
+Medida & Distancia del micrófono & Altura & De dónde sale \\
+\midrule
+\endhead
+A1 & ≥ d\textsubscript{min} de cada fuente; ≥ 2 m entre micrófonos; ≥ 1 m de paredes, techo y suelo;
+  sin simetrías & micrófono 1,2 m; fuente 1,5 m & ISO 3382-2 §4.3.1 ec.~(1) y §5.1; ISO 3382-1 §4.3 \\
+A2 & 0,40 m con la fuente pequeña. Sin ella: dodecaedro y micrófonos a 1,0 y 1,5 m en la misma recta &
+  1,2 m (fuente a 1,0 m) & VAP-SIM §10.1 \\
+B & En la posición del micrófono de A2; además en las de A1 & 1,2 m & VAP-SIM §10.2 \\
+C1 & Dispositivo donde va el micrófono, fuente donde va el altavoz (como A2) & la del dispositivo & VAP-SIM §10.3 \\
+C2 & 1,00 m en el eje de la fuente pequeña & la de la fuente & VAP-SIM §10.3 \\
+D & 0,30 m en el eje; 5 mm de cada rejilla para f < 500 Hz & media altura de la sala & VAP-SIM §10.4 \\
+L1 & 1,00 m en el eje & eje del altavoz & protocolo (por confirmar con IEC 60268-21) \\
+L2 & Campo cercano, sin pasar de ≈ 120 dB SPL & eje del altavoz & manual de OmniMic (por confirmar) \\
+V1 & Como B & 1,2 m & propuesta del TFG \\
+\bottomrule
+\end{longtable}
+
+En A2, B, C1 y V1 el micrófono queda más cerca que d\textsubscript{min} a propósito (es la geometría de
+la grabación que se compara con VAP-SIM). Esas medidas no dan tiempos de reverberación ISO.
+
+% ================================================================
+\section{Problemas frecuentes}\label{sec:problemas}
+
+\begin{longtable}{p{5.4cm}p{9.8cm}}
+\toprule
+Lo que ves & Qué hacer \\
+\midrule
+\endhead
+Se abre la versión vieja del programa & Ver el recuadro de la sección 2.2: cerrar la vieja con
+  \textsf{Ctrl+C}, abrir la carpeta nueva, \arch{git pull}, arrancar \arch{app/laboratorio.py}. \\
+«Nombre no válido…» o «El código de sesión … no vale» & El código de sesión no es \arch{S}+2 cifras, o
+  un nombre lleva espacios, \arch{_} o tildes. Pestaña 1 (\boton{Cambiar el código}) o pestaña 2. \\
+«No se encuentra el OmniMic» & Conéctalo por USB, espera a que Windows lo reconozca y recarga la página
+  (\textsf{F5}). \\
+«No se ha podido grabar con …» / \arch{MME error 1} / \arch{PaErrorCode -9999} &
+  1) OmniMic conectado y elegido en \campo{Entrada}; 2) software de OmniMic cerrado; 3) Windows ›
+  Privacidad › Micrófono: permitir a las aplicaciones de escritorio; 4) Windows › Sonido › Grabación ›
+  OmniMic › Propiedades › Opciones avanzadas: 2 canales, 48000 Hz y las dos casillas del modo exclusivo;
+  5) elegir la versión \arch{[Windows WASAPI]} o desactivar \campo{Modo exclusivo}. \\
+«El dispositivo de entrada informa 44100 Hz» & OmniMic V2 configurado mal en Windows: ponlo a 2 canales,
+  48 kHz («Calidad DVD») en el puerto USB que uses (Windows lo recuerda por puerto). \\
+Toma en rojo por recorte & Bajar el volumen del amplificador. \\
+Toma en rojo por rango dinámico & Subir el volumen del amplificador sin recortar; reducir el ruido
+  (climatización, ordenadores, puertas). \\
+Toma en rojo por deriva no constante & Modo exclusivo; cerrar navegador con vídeo, Teams, etc.;
+  desactivar la suspensión selectiva de USB en las opciones de energía. \\
+Toma en rojo por repetibilidad & Algo cambió durante la toma. Repetir con la sala en silencio. \\
+Ver pantalla de error larga (traceback) & Copiar el texto completo y la versión (\arch{git log -1}) y
+  pasarlo para corregir el programa. No borrar archivos de \arch{tomas/}. \\
+\bottomrule
+\end{longtable}
+
+% ================================================================
+\section{Normas y documentos de referencia}
+
+\begin{itemize}
+  \item UNE-EN ISO 3382-1:2010. Medición de parámetros acústicos en recintos. Parte 1: salas de
+        espectáculos. (Parámetros del anexo A, presentación de resultados, posiciones.)
+  \item UNE-EN ISO 3382-2:2008 y su Erratum (ISO 3382-2:2008/Cor.1:2009). Parte 2: tiempo de
+        reverberación en recintos ordinarios. (Métodos de control, ingeniería y precisión; posiciones;
+        evaluación; incertidumbre; promedios; informe.)
+  \item Documento «Medida de respuestas al impulso para VAP-SIM» (medidas A–D, señal, deriva de reloj,
+        procesado).
+  \item Manual del OmniMic (Dayton Audio, software v6).
+  \item Propuesta del TFG.
+  \item \arch{docs/PROTOCOLO.md}: el protocolo completo, con el apartado de la norma de cada decisión.
+\end{itemize}
+
+Las normas tienen licencia de AENOR para la Universidad de Zaragoza y no se incluyen en el repositorio;
+esta guía y el protocolo solo citan sus apartados.
+
+\end{document}

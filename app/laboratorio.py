@@ -386,9 +386,16 @@ def pagina_calibracion():
                                    "Cruzada con el medidor SPL de OmniMic"], horizontal=True)
     spl = 94.0
     if modo.startswith("Cruzada"):
-        st.markdown("1. Reproduce el tono de 1 kHz (botón abajo o *Signal Generator* de OmniMic).  \n"
-                    "2. Lee el nivel en la pestaña **SPL Meter** del software de OmniMic.  \n"
-                    "3. Cierra el software de OmniMic y graba aquí el mismo tono.")
+        st.markdown("1. Descarga el tono de 1 kHz (botón de abajo) y reprodúcelo en bucle con un reproductor "
+                    "(VLC, Windows Media…) por la misma cadena de medida, sin tocar el volumen.  \n"
+                    "2. Con el tono sonando, abre el software de OmniMic y lee el nivel en **SPL Meter** "
+                    "(ponderación Z o «flat»; espera a que se estabilice).  \n"
+                    "3. Cierra el software de OmniMic (el tono sigue sonando) y pulsa «Grabar 10 s de referencia».")
+        buf = io.BytesIO()
+        import soundfile as sf
+        sf.write(buf, tono(fs, dur=60.0, dbfs=-12.0).astype(np.float32), fs, format="WAV", subtype="FLOAT")
+        st.download_button("Descargar tono de 1 kHz (60 s, WAV)", buf.getvalue(),
+                           file_name=f"tono_1kHz_{fs}Hz.wav")
         spl = st.number_input("Nivel leído en OmniMic (dB SPL)", 40.0, 130.0, 85.0, 0.1)
     if st.button("Grabar 10 s de referencia"):
         if simulado:

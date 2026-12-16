@@ -6,6 +6,7 @@ Banco de medida y protocolo para el TFG *Caracterización y virtualización de a
 - **Hojas de campo:** [`docs/hojas_campo/`](docs/hojas_campo/)
 - **Interfaz web del laboratorio:** [`app/laboratorio.py`](app/laboratorio.py)
 - **Biblioteca de procesado:** [`banco_medidas/`](banco_medidas/)
+- **Guía de uso de la interfaz (PDF):** [`docs/guia/guia_uso.pdf`](docs/guia/guia_uso.pdf) (fuente LaTeX en [`docs/guia/guia_uso.tex`](docs/guia/guia_uso.tex); se compila con `pdflatex guia_uso.tex` dos veces)
 
 ## Instalación (PC del laboratorio, Windows)
 
