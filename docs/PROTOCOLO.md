@@ -148,6 +148,22 @@ Rango de frecuencias: **125 Hz–4 kHz en octavas** en ingeniería y precisión 
 
 En despachos pequeños, 2 m entre micrófonos con 1 m a las paredes puede no caber. La página **Plan** sugiere posiciones con una búsqueda voraz y, si tiene que bajar a 1,75 o 1,5 m, marca las posiciones con `*`. Ese caso se documenta como desviación.
 
+### 2.2 bis Distancia del micrófono en cada medida
+
+Solo A1 es una medida ISO 3382. En las demás, la distancia la fija el documento de VAP-SIM o este protocolo. Si en ellas el micrófono queda más cerca que d_min es a propósito, y esa medida no da tiempos de reverberación ISO. La web muestra esta tabla en la página 2 con los valores de la sala, y en la página 5 comprueba las coordenadas de cada toma.
+
+| Medida | Distancia del micrófono | Altura | Regla |
+|---|---|---|---|
+| **A1** | **≥ d_min** de cada fuente (1,2 m en `small_office`); ≥ 2 m entre micrófonos; ≥ 1 m de paredes, techo y suelo; sin simetrías | micrófono 1,2 m; fuente 1,5 m | [3382-2] §4.3.1 ec. (1) y §5.1; [3382-1] §4.3 |
+| A2 | 0,40 m con la fuente pequeña de referencia. Sin ella: dodecaedro y micrófonos a 1,0 y 1,5 m en la misma recta | 1,2 m (fuente a 1,0 m) | [VAP] §10.1 |
+| B | En la posición del micrófono de la comparación (la de A2) y en las de A1 | 1,2 m | [VAP] §10.2 |
+| C1 | Dispositivo en la posición del micrófono y fuente de referencia en la del altavoz, como en A2 | la del dispositivo | [VAP] §10.3 |
+| C2 | 1,00 m en el eje de la fuente pequeña | la de la fuente | [VAP] §10.3 |
+| D | 0,30 m en el eje (campo lejano) y unos 5 mm de cada rejilla (campo cercano, f < 500 Hz) | media altura de la sala | [VAP] §10.4 |
+| L1 | 1,00 m en el eje | la del eje del altavoz | Protocolo; por confirmar con IEC 60268-21 (no consultada) |
+| L2 | Campo cercano, sin pasar de unos 120 dB SPL en el OmniMic V2 | la del eje del altavoz | [OM] *Compression Testing*; por confirmar con IEC 60268-21 |
+| V1 | En la posición del micrófono de la comparación (como B) | 1,2 m | [TFG] fase 4 |
+
 ### 2.3 Incertidumbre prevista
 
 Con la respuesta impulsiva integrada, la incertidumbre equivale a promediar n = 10 decrecimientos de ruido interrumpido por posición ([3382-2] §7.2 y A.3). Por la ec. (A.4):
@@ -382,6 +398,7 @@ La página 7 genera `resultados/informe_A1.md` con:
 
 ## 10. Pendiente de confirmar
 
+- [ ] Distancias de L1 y L2 con la norma de altavoces IEC 60268-21 (no disponible en la carpeta de normas).
 - [x] Modelo de OmniMic: **V2** (pendiente de comprobar en el laboratorio, ver §1.5). Anotar el número de serie.
 - [ ] Diámetro de la cápsula de OmniMic, frente a los ≤ 14 mm de [3382-2] §4.2.2.1.
 - [ ] Si hay calibrador con adaptador para OmniMic o se usa la calibración cruzada.

@@ -34,6 +34,7 @@ from banco_medidas.planificacion import (METODOS, Plan, Sala, combinaciones_nece
                                          incertidumbre_relativa, sugerir_microfonos,
                                          verificar_plan)
 from banco_medidas.proyecto import Sesion  # noqa: E402
+from banco_medidas import distancias  # noqa: E402
 from banco_medidas.omnimic import leer_eto  # noqa: E402
 from banco_medidas.reflexiones import (analizar_etc, asignar, detectar, etc_desde_rir,  # noqa: E402
                                        indice_directo, mesa, predecir, superficies_sala,
@@ -269,6 +270,10 @@ def pagina_plan():
                    "σ(T20)/T20 (%)": round(100 * incertidumbre_relativa(sala.T_est, fc, N, 20), 1),
                    "N para 5 %": combinaciones_necesarias(sala.T_est, fc, 0.05)}
                   for fc in BANDAS_OCTAVA[:-1]], hide_index=True)
+    st.subheader("Dónde va el micrófono en cada medida")
+    st.caption("Solo A1 sigue ISO 3382. Las demás distancias vienen del documento de VAP-SIM o del protocolo "
+               "y se indica en «Regla». Los valores dependen del volumen y del T estimado de esta sala.")
+    st.dataframe(distancias.tabla(sala), hide_index=True, use_container_width=True)
     if st.button("Guardar plan", type="primary"):
         s.guardar("plan.json", {"metodo": metodo, "fuentes": fuentes, "microfonos": mics,
                                 "combinaciones": v["combinaciones"], "d_min": v["d_min"],
@@ -383,6 +388,20 @@ def pagina_captura():
     pers = c[2].number_input("Personas en la sala", 0, 5, int(d.get("personas_en_sala", 1)))
     vol = c[3].text_input("Volumen del dispositivo", "")
     incid = st.text_input("Incidencias", "")
+    sd = d["sala"]
+    sala = Sala(sd["nombre"], sd["largo"], sd["ancho"], sd["alto"], sd["T_est"], d["temperatura_c"])
+    rg = distancias.regla(medida, sala)
+    with st.container(border=True):
+        st.markdown(f"**Micrófono para {medida}:** {rg.distancia}. Altura: {rg.altura_mic}.  \n"
+                    f"{rg.otras}.  \n*Regla: {rg.referencia}"
+                    f"{'' if rg.es_iso else ' (no es ISO 3382)'}*")
+        cf, cm = plan.get("fuentes", {}).get(pf), plan.get("microfonos", {}).get(pm)
+        if cf and cm:
+            otros = {k: v for k, v in plan.get("microfonos", {}).items() if k != pm}
+            for ok, msg in distancias.comprobar(medida, cf, cm, sala, otros if medida == "A1" else None):
+                st.markdown(("✅ " if ok else "❌ ") + msg)
+        else:
+            st.caption("Elige posiciones del plan para comprobar la distancia con sus coordenadas.")
     cal = s.cargar(os.path.join("calibracion", "sensibilidad.json"), {})
     nombre = nombre_toma(s.id, medida, fuente, pf, pm, orient, toma_n)
     st.caption(f"Se guardará como `tomas/{nombre}.wav` + `.json`")
