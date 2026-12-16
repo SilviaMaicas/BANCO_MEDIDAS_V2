@@ -51,6 +51,7 @@ from .iso3382 import inicio_directo, lundeby
 UMBRALES = {
     "coherencia_min": 0.999,         # provisional: por tercio en 125 Hz–4 kHz (≈ 29 dB de SNR por barrido con K = 4)
     "desfase_max_muestras": 0.5,     # entre barridos, tras corregir la deriva (−0,6 dB a 8 kHz)
+    "deficit_coherencia_db": 6.0,    # SNR por ruido − SNR coherente: por encima, la sala cambia
     "muestras_recortadas_max": 0,    # ISO 3382: sin recorte
     "repetibilidad_db": 0.5,         # VAP-SIM §11.3, entre barridos y entre tomas
     "repetibilidad_jnd": 1.0,        # T20 entre tomas, ISO 3382-1 tabla A.1
@@ -67,18 +68,29 @@ def ventana_coherencia(res: ResultadoToma) -> tuple[int, int]:
     return ini, min(t0 + max(lb.t1, int(0.05 * res.fs)), len(h))
 
 
-def coherencia(res: ResultadoToma, bandas=BANDAS_TERCIO) -> dict:
+def coherencia(res: ResultadoToma, bandas=BANDAS_TERCIO, alineado: bool = True) -> dict:
     """γ² por banda y por frecuencia con los barridos como realizaciones.
 
     Devuelve {"f": frecuencias, "gamma2": por frecuencia, "bandas": {fc: γ²},
-    "snr_db": {fc: SNR por barrido}, "K": número de barridos, "ventana_s": duración}.
+    "snr_db": {fc: SNR por barrido deducida de γ²}, "snr_ruido_db": {fc: SNR por
+    barrido medida con el ruido de la cola}, "K", "ventana_s"}.
+
+    ``alineado=False`` calcula la coherencia sin el alineamiento fraccionario,
+    para ver si este está compensando un desfase entre barridos.
+
+    La SNR por ruido de fondo es independiente de la coherencia: el ruido se mide
+    en la cola de la RIR de cada barrido, después del corte de Lundeby, donde
+    solo queda ruido, y se escala a la duración de la ventana. Si la SNR
+    coherente queda muy por debajo, la falta de coherencia no la explica el
+    ruido: la sala (o la cadena) ha cambiado entre barridos.
     """
     K = len(res.rirs)
     if K < 2:
         return {}
     fs = res.fs
     ini, fin = ventana_coherencia(res)
-    rr = np.array(alinear(res.rirs, fs))[:, ini:fin]
+    todas = np.array(alinear(res.rirs, fs) if alineado else res.rirs)
+    rr = todas[:, ini:fin]
     n = rr.shape[1]
     taper = np.ones(n)
     m = max(int(0.1 * n), 1)
@@ -89,7 +101,26 @@ def coherencia(res: ResultadoToma, bandas=BANDAS_TERCIO) -> dict:
     num = np.abs(H.sum(axis=0)) ** 2
     den = K * np.sum(np.abs(H) ** 2, axis=0)
     gamma2 = num / np.maximum(den, 1e-300)
-    por_banda, snr = {}, {}
+    # ruido de fondo en la cola (tras el corte de Lundeby + 50 ms de margen)
+    # se trocea en tramos de la misma duración que la ventana y con el mismo fundido,
+    # para que la energía de ruido sea directamente comparable bin a bin
+    cola = todas[:, min(fin + int(0.05 * fs), todas.shape[1]):]
+    E_ruido = None
+    n_tramos = cola.shape[1] // n
+    if n_tramos >= 1:
+        tramos = cola[:, : n_tramos * n].reshape(K * n_tramos, n)
+        E_ruido = np.mean(np.abs(np.fft.rfft(tramos * taper, nfft, axis=1)) ** 2, axis=0)
+    elif cola.shape[1] >= int(0.05 * fs):
+        # cola más corta que la ventana: se usa entera y se escala a la duración de la
+        # ventana (ruido blanco por banda: la energía crece con la duración)
+        m = cola.shape[1]
+        w = np.hanning(m) / np.sqrt(np.mean(np.hanning(m) ** 2)) * np.sqrt(np.mean(taper ** 2))
+        Lc = int(2 ** np.ceil(np.log2(m)))
+        Ec = np.mean(np.abs(np.fft.rfft(cola * w, Lc, axis=1)) ** 2, axis=0)
+        fc_ = np.fft.rfftfreq(Lc, 1 / fs)
+        E_ruido = np.interp(f, fc_, Ec) * (nfft / Lc) * (n / m)
+    E_total = np.mean(np.abs(H) ** 2, axis=0)
+    por_banda, snr, snr_ruido = {}, {}, {}
     for fc in bandas:
         lo, hi = bordes(fc, 3)
         sel = (f >= lo) & (f < hi)
@@ -98,8 +129,12 @@ def coherencia(res: ResultadoToma, bandas=BANDAS_TERCIO) -> dict:
         g = float(num[sel].sum() / max(den[sel].sum(), 1e-300))   # ponderada por energía
         por_banda[int(fc)] = g
         snr[int(fc)] = snr_desde_coherencia(g, K)
-    return {"f": f, "gamma2": gamma2, "bandas": por_banda, "snr_db": snr, "K": K,
-            "ventana_s": n / fs}
+        if E_ruido is not None:
+            en = float(E_ruido[sel].sum())
+            es = float(E_total[sel].sum()) - en
+            snr_ruido[int(fc)] = float(10 * np.log10(es / en)) if es > 0 and en > 0 else float("-inf")
+    return {"f": f, "gamma2": gamma2, "bandas": por_banda, "snr_db": snr, "snr_ruido_db": snr_ruido,
+            "K": K, "ventana_s": n / fs}
 
 
 def snr_desde_coherencia(g: float, K: int) -> float:
@@ -130,17 +165,96 @@ def armonicos_db(res: ResultadoToma) -> dict:
     return {k: float(20 * np.log10(np.max(np.abs(h)) / h1 + 1e-30)) for k, h in res.armonicos.items()}
 
 
-def validar(res: ResultadoToma, grabacion: np.ndarray) -> dict:
+def marcadores(res: ResultadoToma, inicio_marcadores: list[int] | None) -> dict | None:
+    """Posición teórica (reloj ideal), detectada y ajustada de cada marcador, en
+    muestras de la grabación. La teórica parte del primer marcador detectado."""
+    if res.deriva is None or not inicio_marcadores:
+        return None
+    d = res.deriva
+    n0 = inicio_marcadores[0]
+    teor = [d.offset + (n - n0) for n in inicio_marcadores]
+    ajus = [d.offset + d.alpha * (n - n0) for n in inicio_marcadores]
+    return {"tiempo_s": [(n - n0) / res.fs for n in inicio_marcadores],
+            "teorica": teor, "detectada": list(d.posiciones), "ajuste": ajus,
+            "error_teorica": [p - t for p, t in zip(d.posiciones, teor)],
+            "residuo": [p - a for p, a in zip(d.posiciones, ajus)]}
+
+
+def diagnostico(coh: dict, coh_sin: dict, des: list[float], residuo_central: float | None = None,
+                ppm: float | None = None) -> list[str]:
+    """Explica, en palabras, por qué la coherencia es la que es (125 Hz–4 kHz).
+
+    Orden: 1) ¿hay señal de medida?; 2) ¿la sincronización es correcta?; solo si
+    lo es, 3) ¿la falta de coherencia la explica el ruido o la sala ha cambiado?
+    """
+    lo, hi = BANDAS_COHERENCIA_ISO
+    sel = [fc for fc in coh.get("bandas", {}) if lo <= fc <= hi]
+    if not sel:
+        return []
+    out = []
+    peor = min(sel, key=lambda fc: coh["bandas"][fc])
+    g = coh["bandas"][peor]
+    sr = coh.get("snr_ruido_db", {}).get(peor)
+    sc = coh["snr_db"][peor]
+    sin_senal = [fc for fc in sel if coh["bandas"][fc] < 0.5
+                 and (coh.get("snr_ruido_db", {}).get(fc) is None or coh["snr_ruido_db"][fc] < 10)]
+    if len(sin_senal) > len(sel) / 2:
+        return ["La grabación apenas tiene relación con la señal de medida (γ² < 0,5 y SNR < 10 dB en la "
+                "mayoría de las bandas): comprueba que sonó la fuente, que se grabó la entrada correcta y "
+                "que el volumen no estaba a cero."]
+    dmax = max((abs(x) for x in des), default=0.0)
+    problemas = []
+    if residuo_central is not None and abs(residuo_central) >= 0.5:
+        problemas.append(f"el marcador central se desvía {abs(residuo_central):.1f} muestras de la recta (la deriva "
+                         "no es constante: muestras perdidas o remuestreo de Windows)")
+    if ppm is not None and abs(ppm) >= 500:
+        problemas.append(f"la deriva es de {ppm:+.0f} ppm (frecuencias de muestreo distintas)")
+    if dmax > UMBRALES["desfase_max_muestras"]:
+        problemas.append(f"los barridos estaban desfasados hasta {dmax:.2f} muestras")
+    if problemas:
+        out.append("Problema de sincronización: " + "; ".join(problemas) + ". Mientras no se resuelva, una "
+                   "coherencia baja no se puede atribuir a la sala.")
+    elif g >= UMBRALES["coherencia_min"]:
+        out.append("Los barridos son coherentes: la sala y la cadena no cambian durante la toma.")
+    elif sr is None:
+        out.append(f"En {peor} Hz la coherencia es baja (γ² = {g:.3f}). No queda cola de ruido tras el corte de "
+                   "Lundeby para medir el ruido de fondo, así que no se puede decir si la causa es el ruido o un "
+                   "cambio en la sala.")
+    elif np.isfinite(sr) and sr - sc > UMBRALES["deficit_coherencia_db"]:
+        out.append(f"En {peor} Hz la coherencia es baja (γ² = {g:.3f}) y el ruido de fondo no lo explica "
+                   f"(SNR por ruido {sr:.0f} dB frente a {sc:.0f} dB coherente): la sala o la cadena ha "
+                   "cambiado entre barridos (aire, temperatura, alguien que se mueve).")
+    else:
+        out.append(f"En {peor} Hz la coherencia es baja (γ² = {g:.3f}) y cuadra con el nivel de ruido de fondo: "
+                   "falta señal o sobra ruido en esa banda.")
+    gs = coh_sin.get("bandas", {}).get(peor)
+    if gs is not None and des and not problemas:
+        out.append("El alineamiento apenas actúa (desfases < "
+                   f"{UMBRALES['desfase_max_muestras']} muestras; γ² sin alinear {gs:.4f}, alineado {g:.4f}). "
+                   "Un desfase solo desplaza la RIR entera: no puede ocultar cambios en la cola.")
+    return out
+
+
+def validar(res: ResultadoToma, grabacion: np.ndarray, inicio_marcadores: list[int] | None = None) -> dict:
     """Todos los indicadores de una toma (se guardan en la caché de la toma)."""
     coh = coherencia(res)
+    coh_sin = coherencia(res, alineado=False)
     des = desfases(res.rirs, res.fs) if len(res.rirs) > 1 else []
+    des_tras = desfases(alinear(res.rirs, res.fs), res.fs) if len(res.rirs) > 1 else []
     return {
         "coherencia": {"bandas": coh.get("bandas", {}), "snr_db": coh.get("snr_db", {}),
+                       "snr_ruido_db": coh.get("snr_ruido_db", {}),
+                       "bandas_sin_alinear": coh_sin.get("bandas", {}),
                        "K": coh.get("K"), "ventana_s": coh.get("ventana_s")},
+        "diagnostico": diagnostico(coh, coh_sin, des,
+                                   res.deriva.residuo_central if res.deriva else None,
+                                   res.deriva.ppm if res.deriva else None),
         "sincronizacion": {
             "ppm": res.deriva.ppm if res.deriva else None,
             "residuo_central": res.deriva.residuo_central if res.deriva else None,
             "desfases_muestras": des,
+            "desfases_tras_alinear": des_tras,
+            "marcadores": marcadores(res, inicio_marcadores),
         },
         "recorte": recorte(grabacion),
         "armonicos_db": armonicos_db(res),
@@ -159,7 +273,8 @@ def comprobaciones(v: dict) -> list[Comprobacion]:
         g = coh[fc_min]
         snr = v["coherencia"]["snr_db"].get(fc_min, v["coherencia"]["snr_db"].get(str(fc_min)))
         out.append(Comprobacion("Coherencia entre barridos",
-                                f"mín. γ² = {g:.4f} en {fc_min} Hz (SNR ≈ {snr:.0f} dB por barrido)",
+                                f"mín. γ² = {g:.4f} en {fc_min} Hz (SNR "
+                                + (f"≈ {snr:.0f} dB" if np.isfinite(snr) else "< 0 dB") + " por barrido)",
                                 g >= UMBRALES["coherencia_min"],
                                 f"γ² ≥ {UMBRALES['coherencia_min']} por tercio en 125 Hz–4 kHz (provisional, a "
                                 "calibrar). Si baja: ruido o la sala cambia entre barridos (aire, temperatura, "

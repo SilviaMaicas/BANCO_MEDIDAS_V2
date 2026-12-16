@@ -829,7 +829,7 @@ Promedio sin alterar T & ≤ 1 JND (5 \%) & El promedio de los barridos cambia l
 Promedio sin alterar el directo & ≤ 0,5 dB en los primeros 80 ms & Igual que la anterior. \\
 Rango dinámico por banda & ≥ 45 dB (250 Hz–4 kHz), ≥ 35 dB (125 Hz, 8 kHz) & Poca señal o mucho ruido:
   sube el volumen del amplificador (sin recortar), reduce el ruido. En 125 Hz y 8 kHz es solo aviso. \\
-2.º armónico & ≥ 40 dB por debajo & La fuente distorsiona: baja el volumen. Aviso (no grave) en D y L2. \\
+Armónicos (2.º a 5.º) & todos ≥ 40 dB por debajo & La cadena distorsiona: baja el volumen. Aviso (no grave) en D y L2. \\
 Muestras recortadas & ninguna a fondo de escala & Como «Recorte», pero cuenta las muestras saturadas. \\
 Coherencia entre barridos (aviso) & γ² ≥ 0,999 por tercio, 125 Hz–4 kHz (provisional) & Ruido, o la sala
   cambió entre barridos (aire acondicionado, puerta, alguien se movió). Ver pestaña 5b. \\
@@ -885,17 +885,27 @@ comprobación de rango dinámico no ve. A la derecha, la SNR deducida de la cohe
 de Lundeby por octava, con la línea de 45 dB que necesita T30. El umbral de coherencia (0,999) es
 \textbf{provisional}: hay que ajustarlo con las primeras medidas reales.
 
+\paragraph{Diagnóstico.} Debajo de las cifras, un recuadro azul explica en palabras la causa probable:
+que no hay señal de medida, un problema de sincronización, ruido de fondo o un cambio de la sala entre
+barridos. Para distinguir ruido de cambio de la sala compara dos SNR independientes: la que sale de la
+coherencia y la que se mide con el ruido de la cola de cada barrido.
+
 \paragraph{2 · Sincronización.} Deriva de reloj (ppm), error del marcador central (< 0,5 muestras: la
-deriva es constante) y desfase entre barridos tras la corrección (debería ser casi 0). Con OmniMic no hay
-loopback: la sincronización se comprueba así.
+deriva es constante) y desfase entre barridos, medido y tras alinear. Con OmniMic no hay loopback: la
+sincronización se comprueba así. Dos gráficas: a la izquierda, cuánto se separa cada marcador de donde
+estaría con relojes iguales (una deriva constante deja los tres puntos sobre una recta); a la derecha, el
+residuo de cada marcador respecto a esa recta. Debajo, las respuestas de los 4 barridos superpuestas, sin
+alinear y alineadas, y sus curvas de decaimiento en la banda que elijas.
 
 \paragraph{3 · Recorte y distorsión.} Pico, muestras a fondo de escala y racha más larga; nivel de los
-armónicos 2.º a 5.º respecto a la respuesta lineal.
+armónicos 2.º a 5.º respecto a la respuesta lineal (todos deben quedar 40 dB por debajo). Es la distorsión
+de toda la cadena, no solo del altavoz.
 
 \paragraph{4 · Repetibilidad.} Entre los barridos de la toma (< 0,5 dB por octava) y entre las tomas
 válidas de la misma combinación (misma medida, fuente, posiciones y orientación): diferencia de nivel
 por octava (< 0,5 dB) y dispersión de T20 (≤ 1 JND). El documento de VAP-SIM pide al menos 3 tomas por
-posición.
+posición. Con 2 o más tomas aparecen sus curvas de decaimiento y sus envolventes superpuestas: dos tomas pueden
+diferir poco en nivel y tener colas distintas.
 
 \paragraph{5 · Todas las comprobaciones.} La tabla de la pestaña 5 más las de repetibilidad entre tomas.
 

@@ -41,7 +41,7 @@ def test_la_coherencia_detecta_una_sala_que_cambia():
     def rir(e):
         h = np.zeros(n + 210)
         h[210] = 0.7
-        h[210:] += np.interp(t, t * (1 + e), cola)
+        h[210:] += sg.resample(cola, int(round(n * (1 + e))))[:n] if e else cola   # estiramiento de banda limitada
         return h
 
     lim = [0] + [(AM.inicio_barridos[i] + AM.inicio_barridos[i + 1]) // 2 for i in range(3)] + [len(AM.senal)]

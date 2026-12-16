@@ -716,7 +716,10 @@ def _fig_coherencia(val: dict, bandas_lundeby: dict):
     snr = {int(k): v for k, v in val["coherencia"]["snr_db"].items()}
     fig, ax = plt.subplots(1, 2, figsize=(11, 3.4))
     f = sorted(coh)
-    ax[0].semilogx(f, [coh[k] for k in f], "o-", ms=4)
+    ax[0].semilogx(f, [coh[k] for k in f], "o-", ms=4, label="alineados")
+    sin = {int(k): v for k, v in val["coherencia"].get("bandas_sin_alinear", {}).items()}
+    if sin:
+        ax[0].semilogx(sorted(sin), [sin[k] for k in sorted(sin)], "x:", ms=4, color="0.4", label="sin alinear")
     ax[0].axhline(UMBRALES["coherencia_min"], color="tab:orange", ls="--", lw=1,
                   label=f"umbral provisional {UMBRALES['coherencia_min']}")
     ax[0].axvspan(125 / 2 ** (1 / 6), 4000 * 2 ** (1 / 6), color="0.92", zorder=-1, label="alcance ISO")
@@ -726,6 +729,10 @@ def _fig_coherencia(val: dict, bandas_lundeby: dict):
     ax[0].set_title(f"Coherencia entre los {val['coherencia']['K']} barridos")
     ax[0].legend(fontsize=8, loc="lower left")
     ax[1].semilogx(f, [min(snr[k], 120) for k in f], "o-", ms=4, label="SNR coherente (por barrido)")
+    sr = {int(k): v for k, v in val["coherencia"].get("snr_ruido_db", {}).items()}
+    if sr:
+        ax[1].semilogx(sorted(sr), [min(sr[k], 120) for k in sorted(sr)], "^-", ms=4,
+                       label="SNR por ruido de fondo (cola, por barrido)")
     fo = sorted(bandas_lundeby)
     ax[1].semilogx(fo, [bandas_lundeby[k] for k in fo], "s--", ms=5, label="rango dinámico (Lundeby, media)")
     ax[1].axhline(45, color="tab:red", ls=":", lw=1, label="45 dB (T30)")
@@ -735,6 +742,100 @@ def _fig_coherencia(val: dict, bandas_lundeby: dict):
     ax[1].legend(fontsize=8)
     for a in ax:
         a.grid(alpha=0.3, which="both")
+    fig.tight_layout()
+    return fig
+
+
+def _edc_banda(h, fs, fc):
+    """EDC (dB) de una RIR en una banda, con Lundeby, desde el directo de la banda ancha."""
+    from banco_medidas.filtros import filtrar_octava
+    pad = int(0.1 * fs)
+    hp = np.concatenate([np.zeros(pad), h, np.zeros(pad)])
+    t0 = inicio_directo(hp)
+    e = filtrar_octava(hp, fs, fc)[t0:-pad] ** 2
+    lb = lundeby(e, fs)
+    edc = curva_decaimiento(e, lb.t1, lb.C)
+    return np.arange(len(edc)) / fs, edc
+
+
+def _fig_marcadores(mk: dict):
+    import matplotlib.pyplot as plt
+
+    t = np.array(mk["tiempo_s"])
+    err = np.array(mk["error_teorica"])
+    aj = np.array(mk["ajuste"]) - np.array(mk["teorica"])
+    res = np.array(mk["residuo"])
+    fig, ax = plt.subplots(1, 2, figsize=(11, 3.0))
+    tt = np.linspace(0, t[-1], 50)
+    ax[0].plot(tt, np.interp(tt, t, aj), "-", color="tab:blue", label="recta de deriva (ajuste)")
+    ax[0].plot(t, err, "o", color="tab:red", ms=7, label="marcador detectado")
+    ax[0].axhline(0, color="0.5", lw=0.8, label="posición teórica (relojes iguales)")
+    ax[0].set_xlabel("Tiempo en el archivo de medida (s)")
+    ax[0].set_ylabel("Desviación (muestras)")
+    ax[0].set_title("Marcadores: detectado frente a teórico")
+    ax[0].legend(fontsize=8)
+    ax[1].bar([f"M{i + 1}" for i in range(len(res))], res, color=["tab:green" if abs(x) < 0.5 else "tab:red"
+                                                                  for x in res])
+    ax[1].axhline(0.5, color="tab:orange", ls="--", lw=1)
+    ax[1].axhline(-0.5, color="tab:orange", ls="--", lw=1)
+    ax[1].set_ylabel("Residuo respecto a la recta (muestras)")
+    ax[1].set_title("Residuo (M1 y M3 definen la recta; M2 es el control)")
+    lim = max(0.6, 1.2 * np.max(np.abs(res)))
+    ax[1].set_ylim(-lim, lim)
+    for a in ax:
+        a.grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
+
+
+def _fig_rirs(rirs, fs, titulo_media="media"):
+    """RIR superpuestas sin alinear y alineadas: zoom en el directo y envolvente en dB."""
+    import matplotlib.pyplot as plt
+
+    from banco_medidas.deconv import alinear
+    al = alinear(list(rirs), fs)
+    ipk = int(np.argmax(np.abs(rirs[0])))
+    fig, ax = plt.subplots(1, 3, figsize=(12, 3.2))
+    z = slice(max(ipk - int(0.0005 * fs), 0), ipk + int(0.0015 * fs))
+    tz = (np.arange(z.start, z.stop) - ipk) / fs * 1000
+    for i, (r, a) in enumerate(zip(rirs, al)):
+        ax[0].plot(tz, r[z], lw=1, label=f"barrido {i + 1}")
+        ax[1].plot(tz, a[z], lw=1)
+    ax[0].set_title("Directo, sin alinear")
+    ax[1].set_title("Directo, alineado")
+    for a in ax[:2]:
+        a.set_xlabel("ms desde el directo")
+        a.grid(alpha=0.3)
+    ax[0].legend(fontsize=7)
+    n = min(len(al[0]), ipk + int(0.6 * fs))
+    t = (np.arange(n) - ipk) / fs
+    win = max(1, int(0.002 * fs))
+    for i, a in enumerate(al):
+        env = 10 * np.log10(np.convolve(a[:n] ** 2, np.ones(win) / win, "same") + 1e-30)
+        ax[2].plot(t, env - 10 * np.log10(np.max(a ** 2) + 1e-30), lw=0.7)
+    ax[2].set_ylim(-90, 3)
+    ax[2].set_xlabel("s desde el directo")
+    ax[2].set_ylabel("dB")
+    ax[2].set_title("Envolvente (alineadas)")
+    ax[2].grid(alpha=0.3)
+    fig.tight_layout()
+    return fig
+
+
+def _fig_edc(curvas: dict, fs, fc, titulo):
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.5, 3.2))
+    for nombre, h in curvas.items():
+        t, edc = _edc_banda(h, fs, fc)
+        ax.plot(t, edc, lw=2.2 if nombre == "media" else 1, color="k" if nombre == "media" else None,
+                label=nombre)
+    ax.set_ylim(-65, 2)
+    ax.set_xlabel("s")
+    ax.set_ylabel("dB")
+    ax.set_title(f"{titulo} · {int(fc)} Hz")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7)
     fig.tight_layout()
     return fig
 
@@ -765,8 +866,9 @@ def pagina_validacion():
     ultima = st.session_state.get("ultima")
     nombre = st.selectbox("Toma", nombres, index=nombres.index(ultima) if ultima in nombres else len(nombres) - 1)
     r = s.procesar_toma(nombre)
-    if r.get("tipo") != "voz" and "validacion" not in r:
-        r = s.procesar_toma(nombre, forzar=True)   # caché anterior a la validación
+    if r.get("tipo") != "voz" and ("diagnostico" not in r.get("validacion", {})
+                                   or s.rirs_barridos(nombre) is None):
+        r = s.procesar_toma(nombre, forzar=True)   # caché de una versión anterior
     mostrar_estado(r)
     if r.get("tipo") == "voz":
         mostrar_comprobaciones(r["comprobaciones"])
@@ -789,6 +891,8 @@ def pagina_validacion():
         d = max(b["dif_nivel_db"] for fc, b in rep["bandas"].items() if 125 <= int(fc) <= 4000)
         m[3].metric("Repetibilidad entre tomas", f"{d:.2f} dB", help=f"{rep['n']} tomas")
 
+    if val.get("diagnostico"):
+        st.info("**Diagnóstico.** " + " ".join(val["diagnostico"]))
     lund = {int(k): b["rango_dinamico_db"] for k, b in r["parametros"].items()
             if b.get("rango_dinamico_db") is not None}
     st.subheader("1 · Coherencia y relación señal-ruido")
@@ -796,8 +900,10 @@ def pagina_validacion():
     st.caption(f"Coherencia calculada con los {val['coherencia']['K']} barridos como realizaciones, tras "
                "corregir la deriva y alinear por el directo, sobre la RIR desde el directo hasta el corte de "
                f"Lundeby ({val['coherencia']['ventana_s']:.2f} s). La SNR coherente sale de la coherencia; el "
-               "rango dinámico, del ruido de fondo de Lundeby. Los umbrales de coherencia son provisionales: hay "
-               "que calibrarlos con medidas reales.")
+               "rango dinámico, del ruido de fondo de Lundeby. Son indicadores independientes: la SNR por ruido mide "
+               "el ruido en la cola de cada barrido; si la coherente queda muy por debajo, la falta de coherencia "
+               "no la explica el ruido, sino un cambio entre barridos. Los umbrales de coherencia son "
+               "provisionales: hay que calibrarlos con medidas reales.")
     st.subheader("2 · Sincronización")
     sy = val["sincronizacion"]
     c = st.columns(3)
@@ -809,6 +915,27 @@ def pagina_validacion():
     st.caption("Los tres marcadores dan la deriva entre el reloj del reproductor y el del OmniMic; con OmniMic no "
                "hay loopback, así que la sincronización se comprueba con ellos y con el desfase residual entre "
                "barridos (que debería ser ~0 si la deriva es constante).")
+    if sy.get("marcadores"):
+        st.pyplot(_fig_marcadores(sy["marcadores"]))
+        st.caption("Izquierda: cuánto se separa cada marcador de donde estaría con relojes idénticos. Una deriva "
+                   "constante da puntos sobre una recta. Derecha: residuo respecto a esa recta; un marcador "
+                   "central fuera de ±0,5 muestras indica muestras perdidas o remuestreo irregular.")
+    if sy["desfases_muestras"]:
+        st.dataframe([{"Barrido": i + 1, "Desfase medido (muestras)": round(d0, 3),
+                       "Tras alinear (muestras)": round(d1, 3) if i < len(sy.get("desfases_tras_alinear", []))
+                       else None}
+                      for i, (d0, d1) in enumerate(zip(sy["desfases_muestras"],
+                                                       sy.get("desfases_tras_alinear") or [None] * 4))],
+                     hide_index=True)
+    rb_rirs = s.rirs_barridos(nombre)
+    if rb_rirs is not None:
+        st.markdown("**Respuestas de cada barrido**")
+        st.pyplot(_fig_rirs(rb_rirs, r["fs"]))
+        fc_edc = st.select_slider("Banda para las curvas de decaimiento (Hz)",
+                                  [125, 250, 500, 1000, 2000, 4000], value=1000, key="fc_edc")
+        curvas = {f"barrido {i + 1}": h for i, h in enumerate(rb_rirs)}
+        curvas["media"] = s.rir(nombre)
+        st.pyplot(_fig_edc(curvas, r["fs"], fc_edc, "Decaimiento de cada barrido y de la media"))
     st.subheader("3 · Recorte y distorsión")
     c = st.columns(3)
     c[0].metric("Pico", f"{rc['pico_dbfs']:.1f} dBFS")
@@ -818,9 +945,11 @@ def pagina_validacion():
         st.dataframe([{"Armónico": f"{k}.º", "Nivel respecto al lineal (dB)": round(v, 1)}
                       for k, v in sorted(val["armonicos_db"].items(), key=lambda kv: int(kv[0]))],
                      hide_index=True)
-        st.caption("Criterio: 2.º armónico ≥ 40 dB por debajo del lineal (VAP-SIM 9.5). El barrido exponencial "
-                   "separa la distorsión antes del directo, así que no contamina la RIR, pero indica si el nivel "
-                   "es demasiado alto.")
+        st.caption("Criterio: todos los armónicos del 2.º al 5.º ≥ 40 dB por debajo del lineal. VAP-SIM 9.5 lo pide "
+                   "para el 2.º; se extiende al 5.º porque una saturación simétrica solo produce armónicos impares. "
+                   "Es la distorsión de toda la cadena (tarjeta, amplificador, altavoz y micrófono), no solo del "
+                   "altavoz. El barrido exponencial la separa antes del directo, así que no contamina la RIR, pero "
+                   "indica que el nivel es demasiado alto.")
     st.subheader("4 · Repetibilidad")
     rb = val.get("repetibilidad_barridos_db")
     if rb:
@@ -829,6 +958,28 @@ def pagina_validacion():
         st.dataframe([{f"{int(fc)} Hz": round(v, 2) for fc, v in zip(BANDAS_OCTAVA, rb)}], hide_index=True)
     st.markdown(f"**Entre tomas de la misma combinación** ({rep['n']} toma(s) válidas)")
     if rep["n"] >= 2:
+        curvas = {n: s.rir(n) for n in rep["tomas"]}
+        c1, c2 = st.columns(2)
+        c1.pyplot(_fig_edc(curvas, r["fs"], st.session_state.get("fc_edc", 1000), "Decaimiento de cada toma"))
+        with c2:
+            import matplotlib.pyplot as plt
+            fig, ax = plt.subplots(figsize=(6.5, 3.2))
+            for n_, h in curvas.items():
+                ipk = int(np.argmax(np.abs(h)))
+                seg = h[ipk: ipk + int(0.3 * r["fs"])]
+                win = max(1, int(0.002 * r["fs"]))
+                env = 10 * np.log10(np.convolve(seg ** 2, np.ones(win) / win, "same") + 1e-30)
+                ax.plot(np.arange(len(seg)) / r["fs"], env - 10 * np.log10(np.max(h ** 2)), lw=0.8,
+                        label=n_.split("_")[-1])
+            ax.set_ylim(-80, 3)
+            ax.set_xlabel("s desde el directo")
+            ax.set_ylabel("dB")
+            ax.set_title("Envolvente de cada toma")
+            ax.grid(alpha=0.3)
+            ax.legend(fontsize=7)
+            fig.tight_layout()
+            st.pyplot(fig)
+        st.caption("Dos tomas pueden diferir poco en nivel y, aun así, tener colas distintas: compara las curvas.")
         st.dataframe([{"Banda (Hz)": int(fc), "Dif. de nivel (dB)": round(b["dif_nivel_db"], 2),
                        "Dispersión T20 (JND)": None if b["dif_T20_jnd"] is None else round(b["dif_T20_jnd"], 2)}
                       for fc, b in rep["bandas"].items()], hide_index=True)

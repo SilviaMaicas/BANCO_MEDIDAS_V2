@@ -116,12 +116,17 @@ def comprobar(grabacion: np.ndarray, res: ResultadoToma, bandas: list[Banda],
                                 b.rango_dinamico_db >= req,
                                 f"≥ {req:.0f} dB (T30 necesita 45 dB; T20, 35 dB)",
                                 grave=250 <= b.fc <= 4000))
-    if 2 in res.armonicos:
-        h2 = np.max(np.abs(res.armonicos[2]))
-        h1 = np.max(np.abs(res.rir_media))
-        rel = 20 * np.log10(h2 / (h1 + 1e-30) + 1e-30)
-        out.append(Comprobacion("2.º armónico", f"{rel:.0f} dB", rel <= -40,
-                                "≥ 40 dB por debajo del lineal; si no, bajar el nivel (VAP-SIM 9.5)",
+    if res.armonicos:
+        # VAP-SIM 9.5 fija el criterio para el 2.º armónico. Se aplica del 2.º al 5.º porque
+        # una saturación simétrica (recorte suave del amplificador o del altavoz) solo produce
+        # armónicos impares y el 2.º no la ve. Es distorsión de toda la cadena
+        # (tarjeta-amplificador-altavoz-micrófono), no solo del altavoz.
+        h1 = np.max(np.abs(res.rir_media)) + 1e-30
+        niv = {k: 20 * np.log10(np.max(np.abs(h)) / h1 + 1e-30) for k, h in res.armonicos.items()}
+        k = max(niv, key=niv.get)
+        out.append(Comprobacion("Armónicos (2.º a 5.º)", f"{niv[k]:.0f} dB (el {k}.º)", niv[k] <= -40,
+                                "todos ≥ 40 dB por debajo del lineal (VAP-SIM 9.5 lo pide para el 2.º; se "
+                                "extiende al 5.º para detectar saturación simétrica); si no, bajar el nivel",
                                 grave=medida not in ("D", "L2")))
     return out
 

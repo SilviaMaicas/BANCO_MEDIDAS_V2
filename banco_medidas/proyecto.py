@@ -173,7 +173,8 @@ class Sesion:
         bandas_barridos = [analizar(r, fs) for r in res.rirs]
         ver = verificar_promediado(res, bandas, bandas_barridos)
         comp = comprobar(x, res, bandas, meta.get("medida", "A1"), ver)
-        val = validar(res, x)
+        val = validar(res, x, list(am.inicio_marcadores))
+        np.save(self.ruta("tomas", nombre + ".rirs.npy"), np.array(res.rirs, np.float32))
         comp += comprobaciones_validacion(val)
         np.save(self.ruta("tomas", nombre + ".rir.npy"), res.rir_media.astype(np.float32))
         salida = {
@@ -237,6 +238,11 @@ class Sesion:
 
     def rir(self, nombre: str) -> np.ndarray:
         return np.load(self.ruta("tomas", nombre + ".rir.npy"))
+
+    def rirs_barridos(self, nombre: str) -> np.ndarray | None:
+        """RIR de cada barrido (sin alinear), si la toma se procesó con esta versión."""
+        r = self.ruta("tomas", nombre + ".rirs.npy")
+        return np.load(r) if os.path.exists(r) else None
 
     def tomas(self, medida: str | None = None, incluir_descartadas: bool = False) -> list[dict]:
         from .metadatos import listar_tomas
