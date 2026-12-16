@@ -34,6 +34,10 @@ from banco_medidas.planificacion import (METODOS, Plan, Sala, combinaciones_nece
                                          incertidumbre_relativa, sugerir_microfonos,
                                          verificar_plan)
 from banco_medidas.proyecto import Sesion  # noqa: E402
+from banco_medidas.omnimic import leer_eto  # noqa: E402
+from banco_medidas.reflexiones import (analizar_etc, asignar, detectar, etc_desde_rir,  # noqa: E402
+                                       indice_directo, mesa, predecir, superficies_sala,
+                                       velocidad_sonido)
 
 RAIZ = os.environ.get("BANCO_DATOS", os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "datos"))
@@ -173,6 +177,46 @@ def pagina_sesion():
         m[3].metric("Frecuencia de Schroeder", f"{frecuencia_schroeder(V, sala['T_est']):.0f} Hz")
 
 
+def editor_posiciones(posiciones: dict, prefijo: str, z_def: float, sala: Sala, clave: str) -> dict:
+    """Tabla editable de posiciones (nombre, x, y, z). Devuelve {nombre: (x, y, z)}."""
+    import pandas as pd
+
+    filas = [{"Nombre": k.rstrip("*"), "x (m)": float(v[0]), "y (m)": float(v[1]), "z (m)": float(v[2]),
+              "Nota": "relajada la separación" if k.endswith("*") else ""}
+             for k, v in posiciones.items()]
+    df = pd.DataFrame(filas, columns=["Nombre", "x (m)", "y (m)", "z (m)", "Nota"])
+    ed = st.data_editor(
+        df, key=clave, num_rows="dynamic", hide_index=True, use_container_width=True,
+        column_config={
+            "Nombre": st.column_config.TextColumn(help=f"Por ejemplo {prefijo}1. Si lo dejas vacío se numera solo."),
+            "x (m)": st.column_config.NumberColumn(min_value=0.0, max_value=float(sala.largo), step=0.01, format="%.2f"),
+            "y (m)": st.column_config.NumberColumn(min_value=0.0, max_value=float(sala.ancho), step=0.01, format="%.2f"),
+            "z (m)": st.column_config.NumberColumn(min_value=0.0, max_value=float(sala.alto), step=0.01, format="%.2f",
+                                                   default=z_def),
+            "Nota": st.column_config.TextColumn(help="Solo para ti; no se guarda en el plan."),
+        })
+    out, incompletas = {}, 0
+    for _, r in ed.iterrows():
+        xyz = [r["x (m)"], r["y (m)"], r["z (m)"]]
+        if any(pd.isna(v) for v in xyz):
+            if any(not pd.isna(v) for v in xyz) or (isinstance(r["Nombre"], str) and r["Nombre"].strip()):
+                incompletas += 1
+            continue
+        nombre = str(r["Nombre"]).strip() if isinstance(r["Nombre"], str) and r["Nombre"].strip() else ""
+        if not nombre:
+            i = 1
+            while f"{prefijo}{i}" in out or f"{prefijo}{i}" in set(ed["Nombre"].dropna()):
+                i += 1
+            nombre = f"{prefijo}{i}"
+        if nombre in out:
+            st.warning(f"El nombre {nombre} está repetido: solo cuenta la primera fila.")
+            continue
+        out[nombre] = tuple(round(float(v), 3) for v in xyz)
+    if incompletas:
+        st.warning(f"{incompletas} fila(s) sin x, y o z: no se tienen en cuenta.")
+    return out
+
+
 def pagina_plan():
     st.header("2 · Plan de posiciones (ISO 3382-2 §4.3)")
     s = sesion_activa()
@@ -190,30 +234,25 @@ def pagina_plan():
     st.caption(f"Precisión nominal en octavas: {METODOS[metodo]['precision_octava'] * 100:.1f} %; "
                f"mínimo {METODOS[metodo]['combinaciones']} combinaciones, "
                f"{METODOS[metodo]['fuentes']} fuentes, {METODOS[metodo]['microfonos']} micrófonos.")
+    st.caption("Coordenadas en metros con el origen en una esquina del suelo (x = largo, y = ancho, z = alto). "
+               "Añade filas con la última línea de la tabla, bórralas seleccionándolas y pulsando la papelera, "
+               "o pega varias filas copiadas de Excel.")
     st.subheader("Fuentes (centro acústico a 1,5 m)")
-    fuentes_txt = st.text_area("Una por línea: nombre x y z", "\n".join(
-        f"{k} {v[0]} {v[1]} {v[2]}" for k, v in plan.get("fuentes", {
-            "F1": [1.2, 1.3, 1.5], "F2": [round(sala.largo - 1.1, 2), round(sala.ancho - 1.2, 2), 1.5]}).items()))
-    fuentes = {}
-    for linea in fuentes_txt.splitlines():
-        p = linea.split()
-        if len(p) == 4:
-            fuentes[p[0]] = tuple(float(x) for x in p[1:])
+    fuentes = editor_posiciones(plan.get("fuentes") or {
+        "F1": [1.2, 1.3, 1.5], "F2": [round(sala.largo - 1.1, 2), round(sala.ancho - 1.2, 2), 1.5]},
+        "F", 1.5, sala, "ed_fuentes")
     c1, c2 = st.columns([1, 1])
     with c1:
+        st.subheader("Micrófonos (a 1,2 m)")
         n_mic = st.number_input("Número de posiciones de micrófono", 2, 12,
                                 max(len(plan.get("microfonos", {})), METODOS[metodo]["microfonos"], 3))
-        if st.button("Sugerir posiciones de micrófono"):
-            st.session_state["mics_txt"] = "\n".join(
-                f"{k} {v[0]} {v[1]} {v[2]}" for k, v in sugerir_microfonos(sala, fuentes, int(n_mic)).items())
-        mics_txt = st.text_area("Micrófonos (nombre x y z, altura 1,2 m)", st.session_state.get(
-            "mics_txt", "\n".join(f"{k} {v[0]} {v[1]} {v[2]}" for k, v in plan.get("microfonos", {}).items())),
-            height=180)
-    mics = {}
-    for linea in mics_txt.splitlines():
-        p = linea.split()
-        if len(p) == 4:
-            mics[p[0].rstrip("*")] = tuple(float(x) for x in p[1:])
+        if st.button("Sugerir posiciones de micrófono",
+                     help="Sustituye la tabla por posiciones que cumplen d_min, 2 m entre micrófonos y 1 m a "
+                          "las superficies. Un «*» en el nombre indica que se ha relajado la separación."):
+            st.session_state["mics_sugeridos"] = sugerir_microfonos(sala, fuentes, int(n_mic))
+            st.session_state["ver_mics"] = st.session_state.get("ver_mics", 0) + 1
+        mics = editor_posiciones(st.session_state.get("mics_sugeridos", plan.get("microfonos", {})),
+                                 "M", 1.2, sala, f"ed_mics_{st.session_state.get('ver_mics', 0)}")
     pl = Plan(sala, fuentes, mics, metodo)
     v = verificar_plan(pl)
     with c2:
@@ -390,6 +429,93 @@ def pagina_captura():
         st.dataframe(filas, hide_index=True)
 
 
+def seccion_etc(s, d):
+    """ETC (.eto de OmniMic o calculada desde una IR) y primeras reflexiones."""
+    import pandas as pd
+    import matplotlib.pyplot as plt
+
+    st.markdown("**ETC y primeras reflexiones** (*Reverb/ETC* → guardar como texto, `.eto`; o una IR en WAV). "
+                "Los T20/T30/C50 de aquí son de banda ancha y orientativos: la ETC está suavizada y no se puede "
+                "filtrar por octavas.")
+    up = st.file_uploader("ETC de OmniMic (.eto) o IR (.wav)", type=["eto", "txt", "wav"], key="up_etc")
+    if not up:
+        return
+    ruta = s.ruta("omnimic", up.name)
+    with open(ruta, "wb") as fh:
+        fh.write(up.getbuffer())
+    try:
+        if up.name.lower().endswith(".wav"):
+            h, fs = leer_ir_omnimic(ruta)
+            etc = etc_desde_rir(h, fs, 0.001)
+        else:
+            etc = leer_eto(ruta)
+    except ValueError as e:
+        st.error(f"{up.name}: {e}")
+        return
+    banda = (f"{etc.f_baja:.0f} Hz–{etc.f_alta / 1000:.2f} kHz" if etc.f_baja and etc.f_alta else "banda completa")
+    st.caption(f"{len(etc.t)} puntos, {etc.t[-1] * 1000:.0f} ms, suavizado "
+               f"{(etc.suavizado or 0) * 1000:.1f} ms, {banda}.")
+    r = analizar_etc(etc)
+    st.dataframe([{k: (None if not np.isfinite(r[k]) else round(r[k], 3 if k in ("EDT", "T20", "T30", "D50") else 1))
+                   for k in ("EDT", "T20", "T30", "C50", "C80", "D50", "rango_dinamico_db")}], hide_index=True)
+
+    sd = d["sala"]
+    plan = s.cargar("plan.json") or {}
+    fuentes, mics = plan.get("fuentes", {}), plan.get("microfonos", {})
+    c = st.columns(3)
+    nf = c[0].selectbox("Fuente", list(fuentes) or ["(manual)"], key="etc_f")
+    nm = c[1].selectbox("Micrófono", list(mics) or ["(manual)"], key="etc_m")
+    orden = c[2].radio("Orden", [1, 2], horizontal=True, key="etc_orden")
+    pos = pd.DataFrame([{"Punto": "fuente", **dict(zip(("x (m)", "y (m)", "z (m)"), fuentes.get(nf, [1.0, 1.0, 1.5])))},
+                        {"Punto": "micrófono", **dict(zip(("x (m)", "y (m)", "z (m)"), mics.get(nm, [3.0, 2.0, 1.2])))}])
+    pos = st.data_editor(pos, key=f"etc_pos_{nf}_{nm}", hide_index=True, disabled=["Punto"], use_container_width=True)
+    st.caption("Objetos horizontales (mesas): un rectángulo por fila.")
+    num = {k: st.column_config.NumberColumn(k, min_value=0.0, step=0.01, format="%.2f")
+           for k in ("x1", "x2", "y1", "y2", "altura")}
+    objs = st.data_editor(pd.DataFrame([{"Nombre": "mesa", "x1": np.nan, "x2": np.nan, "y1": np.nan, "y2": np.nan,
+                                         "altura": 0.75}]),
+                          key="etc_objs", num_rows="dynamic", hide_index=True, use_container_width=True,
+                          column_config=num)
+    sup = superficies_sala(sd["largo"], sd["ancho"], sd["alto"])
+    for _, o in objs.iterrows():
+        vals = [o["x1"], o["x2"], o["y1"], o["y2"], o["altura"]]
+        if all(pd.notna(v) for v in vals):
+            sup.append(mesa(str(o["Nombre"] or "objeto"), (o["x1"], o["x2"]), (o["y1"], o["y2"]), o["altura"]))
+    src = pos.iloc[0][["x (m)", "y (m)", "z (m)"]].astype(float).values
+    mic = pos.iloc[1][["x (m)", "y (m)", "z (m)"]].astype(float).values
+    c_son = velocidad_sonido(d.get("temperatura_c", 20.0))
+    det = detectar(etc)
+    try:
+        prev = predecir(src, mic, sup, c=c_son, orden_max=int(orden), retardo_max=0.05)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    filas = asignar(det, prev, tol=max(etc.suavizado or 0.0005, 0.0005))
+    fig, ax = plt.subplots(figsize=(10, 3.2))
+    i0 = indice_directo(etc)
+    ax.plot((etc.t - etc.t[i0]) * 1000, etc.db - etc.db[i0], lw=0.8)
+    for p in prev:
+        ax.axvline(p.retardo * 1000, color="tab:red" if p.orden == 1 else "tab:gray", lw=0.6, ls="--")
+    for f in filas:
+        ax.plot(f["reflexion"].retardo * 1000, f["reflexion"].nivel_db, "o", color="tab:green", ms=4)
+    ax.set_xlim(-2, 50)
+    ax.set_ylim(-40, 2)
+    ax.set_xlabel("t desde el directo (ms)")
+    ax.set_ylabel("dB")
+    ax.set_title("ETC: picos detectados (verde) y reflexiones previstas (rojo: 1.er orden; gris: 2.º)")
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    st.pyplot(fig)
+    st.dataframe([{"Retardo (ms)": round(f["reflexion"].retardo * 1000, 2),
+                   "Camino extra (m)": round(f["reflexion"].camino_extra(c_son), 2),
+                   "Nivel (dB)": round(f["reflexion"].nivel_db, 1),
+                   "Superficie": f["superficie"] or "—",
+                   "Error (ms)": None if f["error_s"] is None else round(f["error_s"] * 1000, 2),
+                   "Otras candidatas": ", ".join(f["otras"])} for f in filas], hide_index=True)
+    if not det:
+        st.info("No se ha detectado ningún pico claro en los primeros 50 ms.")
+
+
 def pagina_omnimic():
     st.header("6 · Importar del software de OmniMic")
     s = sesion_activa()
@@ -412,6 +538,7 @@ def pagina_omnimic():
         st.pyplot(figura_rir(h, fs, up.name))
         st.dataframe([{"Banda": int(b.fc), "EDT": round(b.EDT, 3), "T20": round(b.T20, 3), "T30": round(b.T30, 3),
                        "C50": round(b.C50, 2), "avisos": "; ".join(b.avisos)} for b in bandas], hide_index=True)
+    seccion_etc(s, d)
     st.markdown("**Serie polar en FRD** (*Save Curve to Text File (auto-increment)*; el número final del "
                 "nombre es el ángulo, como hace OmniMic).")
     frds = st.file_uploader("Curvas .frd", type=["frd", "txt"], accept_multiple_files=True)

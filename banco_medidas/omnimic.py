@@ -21,12 +21,20 @@ Lo que dice el manual y cómo lo usamos:
   decaimiento en un rango de frecuencias elegido. No es la evaluación por
   mínimos cuadrados en bandas IEC 61260 de ISO 3382; sirve solo como
   comprobación en sala.
+* *Reverb/ETC* también exporta la ETC a texto (``.eto``): cabecera
+  «OmniMic ETC data ver1.0», «Smoothing = 1msec», la banda («70.15Hz to
+  5.657kHz») y columnas «Time[msec], dB». Formato confirmado con la medida
+  de prueba del 1/12/2026. Es energía suavizada y sin signo: no se puede
+  filtrar por octavas, así que solo da valores de banda ancha orientativos.
+  → ``leer_eto`` y el módulo ``reflexiones``.
 """
 
 from __future__ import annotations
 
 import os
 import re
+
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -128,3 +136,62 @@ def corregir_respuesta(h: np.ndarray, fs: int, cal: dict) -> np.ndarray:
     g_db = np.interp(f, cal["f"], cal["db"], left=cal["db"][0], right=cal["db"][-1])
     H = np.fft.rfft(h, n) * 10 ** (-g_db / 20)
     return np.fft.irfft(H, n)[: len(h)]
+
+
+# ---------------------------------------------------------------- ETC (.eto)
+@dataclass
+class ETC:
+    """Curva energía-tiempo (de OmniMic o calculada con ``reflexiones.etc_desde_rir``)."""
+    t: np.ndarray             # s; en el .eto, 0 al principio de la ventana
+    db: np.ndarray            # nivel en dB (el directo, cerca del máximo)
+    suavizado: float | None = None   # s
+    f_baja: float | None = None      # banda usada por OmniMic (Hz)
+    f_alta: float | None = None
+    cabecera: tuple = ()
+
+    @property
+    def fs(self) -> float:
+        return 1.0 / float(np.median(np.diff(self.t)))
+
+
+def _frecuencia(txt: str) -> float | None:
+    m = re.search(r"([\d.]+)\s*(k?)hz", txt, re.I)
+    return float(m.group(1)) * (1e3 if m.group(2) else 1.0) if m else None
+
+
+def es_eto(texto: str) -> bool:
+    return texto.lstrip().lower().startswith("omnimic etc")
+
+
+def interpretar_eto(texto: str) -> ETC:
+    """Interpreta el texto de un .eto de OmniMic."""
+    cab, filas = [], []
+    for linea in texto.splitlines():
+        partes = linea.replace(",", " ").split()
+        try:
+            filas.append([float(x) for x in partes[:2]])
+        except ValueError:
+            if not filas and linea.strip():
+                cab.append(linea.strip())
+    filas = [f for f in filas if len(f) == 2]
+    if len(filas) < 10:
+        raise ValueError("El archivo no tiene datos de una ETC (tiempo, dB)")
+    d = np.array(filas)
+    suav = fb = fa = None
+    escala = 1e-3  # OmniMic escribe «Time[msec]»
+    for h in cab:
+        b = h.lower()
+        m = re.search(r"smoothing\s*=\s*([\d.]+)\s*(msec|ms|sec|s)\b", b)
+        if m:
+            suav = float(m.group(1)) * (1.0 if m.group(2) in ("sec", "s") else 1e-3)
+        if " to " in b and "hz" in b:
+            x, y = b.split(" to ", 1)
+            fb, fa = _frecuencia(x), _frecuencia(y)
+        if b.startswith("time[") and "ms" not in b:
+            escala = 1.0
+    return ETC(d[:, 0] * escala, d[:, 1], suav, fb, fa, tuple(cab))
+
+
+def leer_eto(ruta: str) -> ETC:
+    with open(ruta, encoding="utf-8", errors="ignore") as fh:
+        return interpretar_eto(fh.read())
