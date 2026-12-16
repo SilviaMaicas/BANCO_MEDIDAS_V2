@@ -36,8 +36,31 @@ CAMPOS_OBLIGATORIOS = ["sesion", "medida", "fuente", "pos_fuente", "pos_mic", "o
                        "humedad_pct", "personas_en_sala", "senal"]
 
 
+CODIGO_SESION = re.compile(r"^S\d{2}$")
+CAMPO = re.compile(r"^[A-Za-z0-9-]+$")
+
+
+def error_codigo_sesion(codigo: str) -> str | None:
+    """Mensaje si el código de sesión no vale para los nombres de archivo; None si vale."""
+    if CODIGO_SESION.match(codigo or ""):
+        return None
+    return (f"El código de sesión «{codigo}» no vale: tiene que ser una S y dos cifras (S01, S02…), "
+            "porque va al principio del nombre de cada archivo. La descripción («Prueba de "
+            "funcionamiento»…) va en el campo Descripción.")
+
+
 def nombre_toma(sesion: str, medida: str, fuente: str, pos_fuente: str, pos_mic: str,
                 orientacion: int, toma: int) -> str:
+    """Nombre de la toma. Si algún campo no vale, explica cuál y por qué."""
+    if (e := error_codigo_sesion(sesion)):
+        raise ValueError(e)
+    if medida not in MEDIDAS:
+        raise ValueError(f"Medida «{medida}» desconocida: {', '.join(MEDIDAS)}")
+    for etiqueta, v in (("fuente", fuente), ("posición de la fuente", pos_fuente),
+                        ("posición del micrófono", pos_mic)):
+        if not CAMPO.match(str(v)):
+            raise ValueError(f"El campo {etiqueta} («{v}») solo puede llevar letras sin tilde, números y "
+                             "guiones (sin espacios ni «_»), porque forma parte del nombre del archivo.")
     n = f"{sesion}_{medida}_{fuente}_{pos_fuente}_{pos_mic}_{int(orientacion):03d}_t{toma}"
     if not PATRON.match(n):
         raise ValueError(f"Nombre no válido: {n}")

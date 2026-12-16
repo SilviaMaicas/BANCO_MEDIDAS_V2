@@ -52,3 +52,28 @@ def test_informe_no_promedia_parametros_locales():
     assert "T20" in tabla and "EDT" not in tabla and "C50" not in tabla
     loc = tabla_por_posicion(pos)
     assert all(f"F1-M{i}" in loc for i in range(1, 4)) and "**C50**" in loc
+
+
+def test_codigo_de_sesion_y_campos():
+    """Un código con espacios (p. ej. «PRUEBA FUNCIONAMIENTO») da un mensaje claro."""
+    import pytest
+
+    from banco_medidas.metadatos import error_codigo_sesion, nombre_toma
+
+    assert error_codigo_sesion("S01") is None
+    assert "S01, S02" in error_codigo_sesion("PRUEBA FUNCIONAMIENTO")
+    with pytest.raises(ValueError, match="S01, S02"):
+        nombre_toma("PRUEBA FUNCIONAMIENTO", "A1", "dodeca", "F1", "M1", 0, 1)
+    with pytest.raises(ValueError, match="fuente"):
+        nombre_toma("S01", "A1", "dodeca grande", "F1", "M1", 0, 1)
+    assert nombre_toma("S01", "A1", "dodeca", "F1", "M1", 0, 1) == "S01_A1_dodeca_F1_M1_000_t1"
+
+
+def test_renombrar_sesion_sin_tomas(tmp_path):
+    from banco_medidas.proyecto import Sesion
+
+    s = Sesion(str(tmp_path), "PRUEBA FUNCIONAMIENTO")
+    s.crear({"id": s.id, "sala": {}})
+    s.renombrar("S05")
+    assert s.id == "S05" and Sesion.listar(str(tmp_path)) == ["S05"]
+    assert s.cargar("sesion.json")["id"] == "S05"

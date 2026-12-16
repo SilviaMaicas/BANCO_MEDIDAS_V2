@@ -40,6 +40,20 @@ class Sesion:
             os.makedirs(os.path.join(self.dir, s), exist_ok=True)
         self.guardar("sesion.json", datos)
 
+    def renombrar(self, nuevo: str) -> None:
+        """Cambia el código de la sesión (carpeta e id). Solo si no tiene tomas,
+        porque el código va dentro del nombre de cada archivo de toma."""
+        destino = os.path.join(self.raiz, nuevo)
+        if os.path.exists(destino):
+            raise ValueError(f"Ya existe una sesión {nuevo}")
+        if self.tomas(incluir_descartadas=True):
+            raise ValueError("La sesión ya tiene tomas: crea una sesión nueva en vez de renombrarla")
+        os.rename(self.dir, destino)
+        self.id, self.dir = nuevo, destino
+        datos = self.cargar("sesion.json") or {}
+        datos["id"] = nuevo
+        self.guardar("sesion.json", datos)
+
     def ruta(self, *partes) -> str:
         return os.path.join(self.dir, *partes)
 

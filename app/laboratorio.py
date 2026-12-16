@@ -26,7 +26,7 @@ from banco_medidas.calibracion import ruido_por_octava, sensibilidad, tono  # no
 from banco_medidas.informe import grafica_T, informe_markdown, tabla_markdown, tabla_por_posicion  # noqa: E402
 from banco_medidas.iso3382 import (analizar, curva_decaimiento, inicio_directo,  # noqa: E402
                                    lundeby)
-from banco_medidas.metadatos import MEDIDAS, Toma, nombre_toma  # noqa: E402
+from banco_medidas.metadatos import CAMPO, MEDIDAS, Toma, error_codigo_sesion, nombre_toma  # noqa: E402
 from banco_medidas.omnimic import (FS_OMNIMIC, aviso_longitud_ir, leer_ir_omnimic,  # noqa: E402
                                    serie_polar_frd)
 from banco_medidas.planificacion import (METODOS, Plan, Sala, combinaciones_necesarias,  # noqa: E402
@@ -132,7 +132,10 @@ def pagina_sesion():
         s = sesion_activa()
         d = (s.cargar("sesion.json") if s else None) or {}
         with st.form("form_sesion"):
-            sid = st.text_input("Código (S01, S02…)", d.get("id", f"S{len(existentes) + 1:02d}"))
+            sid = st.text_input("Código (S01, S02…)", d.get("id", f"S{len(existentes) + 1:02d}"),
+                                help="Una S y dos cifras. Va al principio del nombre de cada archivo.")
+            desc = st.text_input("Descripción", d.get("descripcion", ""),
+                                 placeholder="Prueba de funcionamiento, despacho 1, …")
             nombre = st.text_input("Sala", d.get("sala", {}).get("nombre", "Despacho"))
             ubic = st.text_input("Ubicación", d.get("sala", {}).get("ubicacion", "EINA, Universidad de Zaragoza"))
             cc = st.columns(4)
@@ -153,8 +156,12 @@ def pagina_sesion():
                                    d.get("equipos", "Fuente dodecaédrica B&K 4296 + amplificador; interfaz de audio …"))
             operador = st.text_input("Operador/a", d.get("operador", ""))
             if st.form_submit_button("Guardar sesión"):
+                sid = sid.strip().upper()
+                if (err := error_codigo_sesion(sid)):
+                    st.error(err)
+                    st.stop()
                 ses = Sesion(RAIZ, sid)
-                datos = {"id": sid, "sala": {"nombre": nombre, "ubicacion": ubic, "largo": largo,
+                datos = {"id": sid, "descripcion": desc, "sala": {"nombre": nombre, "ubicacion": ubic, "largo": largo,
                                              "ancho": ancho, "alto": alto, "T_est": T_est,
                                              "volumen_m3": round(largo * ancho * alto, 2), "estado": estado},
                          "temperatura_c": temp, "humedad_pct": hum, "personas_en_sala": pers,
@@ -167,6 +174,25 @@ def pagina_sesion():
                 st.session_state["sesion"] = sid
                 st.success(f"Sesión {sid} guardada en {ses.dir}")
     s = sesion_activa()
+    if s and (err := error_codigo_sesion(s.id)):
+        st.error(err)
+        cc = st.columns([1, 2])
+        nuevo = cc[0].text_input("Nuevo código", f"S{len(existentes) + 1:02d}", key="nuevo_codigo").strip().upper()
+        if cc[0].button("Cambiar el código"):
+            if (e2 := error_codigo_sesion(nuevo)):
+                st.error(e2)
+            else:
+                try:
+                    antiguo = s.id
+                    s.renombrar(nuevo)
+                    d0 = s.cargar("sesion.json")
+                    if not d0.get("descripcion"):
+                        d0["descripcion"] = antiguo  # se conserva el nombre que se había escrito
+                        s.guardar("sesion.json", d0)
+                    st.session_state["sesion"] = nuevo
+                    st.rerun()
+                except (ValueError, OSError) as e:
+                    st.error(f"No se ha podido cambiar: {e}")
     if s and (d := s.cargar("sesion.json")):
         sala = d["sala"]
         V = sala["volumen_m3"]
@@ -209,6 +235,10 @@ def editor_posiciones(posiciones: dict, prefijo: str, z_def: float, sala: Sala, 
             while f"{prefijo}{i}" in out or f"{prefijo}{i}" in set(ed["Nombre"].dropna()):
                 i += 1
             nombre = f"{prefijo}{i}"
+        if not CAMPO.match(nombre):
+            st.warning(f"El nombre «{nombre}» solo puede llevar letras sin tilde, números y guiones "
+                       "(sin espacios ni «_»): esa fila no se tiene en cuenta.")
+            continue
         if nombre in out:
             st.warning(f"El nombre {nombre} está repetido: solo cuenta la primera fila.")
             continue
@@ -403,7 +433,12 @@ def pagina_captura():
         else:
             st.caption("Elige posiciones del plan para comprobar la distancia con sus coordenadas.")
     cal = s.cargar(os.path.join("calibracion", "sensibilidad.json"), {})
-    nombre = nombre_toma(s.id, medida, fuente, pf, pm, orient, toma_n)
+    try:
+        nombre = nombre_toma(s.id, medida, fuente, pf, pm, orient, toma_n)
+    except ValueError as e:
+        st.error(f"{e} Corrígelo (página 1 para el código de sesión, página 2 para los nombres de las "
+                 "posiciones) y vuelve aquí.")
+        return
     st.caption(f"Se guardará como `tomas/{nombre}.wav` + `.json`")
     if st.button("▶ Medir", type="primary"):
         with st.spinner("Reproduciendo y grabando (~1 min). Silencio en la sala…"):
@@ -668,6 +703,10 @@ with st.sidebar:
     st.caption("TFG · VAP-SIM · ISO 3382 · OmniMic")
     s = sesion_activa()
     st.write(f"Sesión activa: **{s.id if s else '—'}**")
+    if s:
+        _desc = (s.cargar("sesion.json") or {}).get("descripcion")
+        if _desc:
+            st.caption(_desc)
     pagina = st.radio("Paso", list(PAGINAS))
     st.caption(f"Datos en `{RAIZ}`")
 
