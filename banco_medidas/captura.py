@@ -76,15 +76,33 @@ AVISO_COMPARTIDO = (
     "se corrige igual con los marcadores. Anótalo en Incidencias («sin modo exclusivo») y, para no "
     "ver este aviso, desactiva «Modo exclusivo» en la pestaña 4.")
 
+AVISO_CONVERSION = (
+    "{disp} no se abre a la frecuencia de la sesión ni en exclusivo ni en compartido, así que se ha "
+    "grabado dejando que Windows convierta la frecuencia de muestreo. La toma sirve para probar, pero "
+    "para medir en serio pon el formato a 48000 Hz en Windows › Sonido › (Grabación o Reproducción) › "
+    "Propiedades › Opciones avanzadas y vuelve a medir. Anótalo en Incidencias («remuestreo de Windows»).")
+
+CONVERTIR = "convertir"
+"""Modo compartido de WASAPI dejando que Windows convierta la frecuencia (último recurso)."""
+
+
+class SinSenal(RuntimeError):
+    """El dispositivo se abrió pero no entregó audio (no se arregla cambiando de modo)."""
+
 
 def _con_reintento(fn, ids: list[int], exclusivo: bool = False):
-    """Llama a ``fn(*ids, exclusivo)`` y se recupera de «Invalid device» (-9996).
+    """Llama a ``fn(*ids, modo)`` y, si falla, prueba lo que suele arreglarlo.
 
-    PortAudio da ese error en dos casos: el número de dispositivo ya no vale (el
-    OmniMic se reconectó con el programa abierto) o Windows no deja abrir el
-    dispositivo en modo exclusivo. Por eso: 1) refresca la lista y reintenta con
-    el número nuevo; 2) si sigue fallando y se pidió modo exclusivo, prueba en
-    modo compartido y deja el motivo en ``aviso``.
+    1. «Invalid device» (-9996): el número de dispositivo ya no vale (el OmniMic se
+       reconectó con el programa abierto). Refresca la lista y reintenta con el número nuevo.
+    2. Con WASAPI, cualquier otro fallo de PortAudio al abrir (dispositivo ocupado,
+       formato no admitido en exclusivo, frecuencia distinta de la de Windows…): prueba
+       en modo compartido y, si tampoco, en compartido con conversión de frecuencia de
+       Windows. Deja el motivo en ``aviso``.
+
+    Antes solo se pasaba a compartido con -9996; con el OmniMic Windows suele responder
+    -9999 («Unanticipated host error») o -9997 («Invalid sample rate») y la captura
+    fallaba sin probar nada más.
     """
     global aviso
     aviso = None
@@ -93,37 +111,46 @@ def _con_reintento(fn, ids: list[int], exclusivo: bool = False):
     try:
         return fn(*ids, exclusivo)
     except ErrorCaptura as e:
-        if not _dispositivo_invalido(e):
+        if isinstance(e.__cause__, SinSenal):
             raise
         primero = e
-    refrescar()
-    nuevos = [_reubicar(d) if d is not None else None for d in antes]
-    falta = [d for d, n in zip(antes, nuevos) if d is not None and n is None]
-    if falta:
-        raise ErrorCaptura(
-            f"«{falta[0]['nombre']}» [{falta[0]['api']}] ya no aparece entre los dispositivos de audio. "
-            "Comprueba el cable USB, espera a que Windows lo reconozca y pulsa «Buscar dispositivos de "
-            "nuevo» (pestaña 4 o 5).") from primero
-    try:
-        return fn(*nuevos, exclusivo)
-    except ErrorCaptura as e2:
-        if not _dispositivo_invalido(e2):
-            raise
-        segundo = e2
-    if exclusivo:
-        try:
-            out = fn(*nuevos, False)
-        except ErrorCaptura as e3:
+    actuales = list(ids)
+    if _dispositivo_invalido(primero):
+        refrescar()
+        actuales = [_reubicar(d) if d is not None else None for d in antes]
+        falta = [d for d, n in zip(antes, actuales) if d is not None and n is None]
+        if falta:
             raise ErrorCaptura(
-                f"{e3}\n\nTampoco se abre en modo compartido. Cierra el programa (Ctrl+C en la terminal), "
-                "deja el OmniMic conectado y vuelve a arrancarlo; si sigue igual, prueba la versión "
-                "[Windows DirectSound] o [MME] del OmniMic.") from e3
-        nombres = " y ".join(f"«{d['nombre'].strip()}» [{d['api']}]" for d in antes if d is not None)
-        aviso = AVISO_COMPARTIDO.format(disp=nombres)
+                f"«{falta[0]['nombre']}» [{falta[0]['api']}] ya no aparece entre los dispositivos de audio. "
+                "Comprueba el cable USB, espera a que Windows lo reconozca y pulsa «Buscar dispositivos de "
+                "nuevo» (pestaña 4 o 5).") from primero
+        try:
+            return fn(*actuales, exclusivo)
+        except ErrorCaptura as e2:
+            if isinstance(e2.__cause__, SinSenal):
+                raise
+            primero = e2
+    hay_wasapi = any(d is not None and "WASAPI" in d["api"].upper() for d in antes)
+    if not hay_wasapi:
+        raise ErrorCaptura(
+            f"{primero}\n\nSi acabas de conectar el OmniMic, cierra el programa (Ctrl+C en la terminal) y "
+            "vuelve a arrancarlo con el OmniMic ya conectado. Si sigue igual, prueba la versión "
+            "[Windows WASAPI] del OmniMic.") from primero
+    nombres = " y ".join(f"«{d['nombre'].strip()}» [{d['api']}]" for d in antes if d is not None)
+    modos = ([False] if exclusivo is True else []) + [CONVERTIR]
+    for modo in modos:
+        try:
+            out = fn(*actuales, modo)
+        except ErrorCaptura as e3:
+            if isinstance(e3.__cause__, SinSenal):
+                raise
+            continue
+        aviso = (AVISO_COMPARTIDO if modo is False else AVISO_CONVERSION).format(disp=nombres)
         return out
     raise ErrorCaptura(
-        f"{segundo}\n\nSe ha vuelto a buscar el dispositivo y sigue sin abrirse. Cierra el programa "
-        "(Ctrl+C en la terminal), deja el OmniMic conectado y vuelve a arrancarlo.") from segundo
+        f"{primero}\n\nTampoco se abre en modo compartido. Cierra el software de OmniMic y el programa "
+        "(Ctrl+C en la terminal), deja el OmniMic conectado y vuelve a arrancarlo. Para ver qué versión del "
+        "OmniMic funciona, ejecuta «python scripts/probar_audio.py» y pásame lo que salga.") from primero
 
 
 def buscar_omnimic() -> list[dict]:
@@ -163,51 +190,65 @@ def canales_validos(disp: dict, pedidos: int) -> int:
 
 def comprobar_dispositivos(fs: int, entrada: int | None, salida: int | None = None,
                            canales_entrada: int = 2, exclusivo: bool = True) -> list[str]:
-    """Problemas que impedirían abrir los dispositivos con este formato (lista vacía si ninguno)."""
+    """Problemas que impedirían abrir los dispositivos con este formato (lista vacía si ninguno).
+
+    Si solo falla el modo pedido pero se abre en un modo de reserva (compartido o con
+    conversión de Windows), devuelve un aviso que empieza por «AVISO: »."""
     try:
         import sounddevice as sd
     except Exception as e:  # noqa: BLE001
         return [f"sounddevice no está disponible: {e}"]
     devs = dispositivos()
     out = []
+    pruebas = []
     if entrada is not None:
-        d = devs[entrada]
-        ch = canales_validos(d, canales_entrada)
-        try:
-            sd.check_input_settings(device=entrada, channels=ch, samplerate=fs, dtype="float32",
-                                    extra_settings=_extra(d["api"], exclusivo))
-        except Exception as e:  # noqa: BLE001
-            if exclusivo and _extra(d["api"], True) is not None and _abre(sd.check_input_settings, entrada, ch, fs):
-                out.append("AVISO: " + AVISO_COMPARTIDO.format(disp=f"«{d['nombre'].strip()}» [{d['api']}]"))
-            else:
-                out.append(str(_explicar(e, "grabar", d)))
+        pruebas.append((sd.check_input_settings, entrada, canales_validos(devs[entrada], canales_entrada), "grabar"))
     if salida is not None:
-        d = devs[salida]
-        ch = min(2, d["salidas"])
+        pruebas.append((sd.check_output_settings, salida, max(1, min(2, devs[salida]["salidas"])), "reproducir"))
+    for comprobar, i, ch, que in pruebas:
+        d = devs[i]
         try:
-            sd.check_output_settings(device=salida, channels=ch, samplerate=fs,
-                                     dtype="float32", extra_settings=_extra(d["api"], exclusivo))
+            comprobar(device=i, channels=ch, samplerate=fs, dtype="float32", extra_settings=_extra(d["api"], exclusivo))
+            continue
         except Exception as e:  # noqa: BLE001
-            if exclusivo and _extra(d["api"], True) is not None and _abre(sd.check_output_settings, salida, ch, fs):
-                out.append("AVISO: " + AVISO_COMPARTIDO.format(disp=f"«{d['nombre'].strip()}» [{d['api']}]"))
-            else:
-                out.append(str(_explicar(e, "reproducir", d)))
+            error = e
+        nombre = f"«{d['nombre'].strip()}» [{d['api']}]"
+        reserva = None
+        if "WASAPI" in d["api"].upper():
+            for modo, texto in (([(False, AVISO_COMPARTIDO)] if exclusivo is True else []) +
+                                [(CONVERTIR, AVISO_CONVERSION)]):
+                if _abre(comprobar, i, ch, fs, _extra(d["api"], modo)):
+                    reserva = texto
+                    break
+        if reserva:
+            out.append("AVISO: " + reserva.format(disp=nombre))
+        else:
+            out.append(str(_explicar(error, que, d)))
     return out
 
 
-def _abre(comprobar, dispositivo: int, canales: int, fs: int) -> bool:
-    """¿Se abre en modo compartido?"""
+def _abre(comprobar, dispositivo: int, canales: int, fs: int, extra=None) -> bool:
+    """¿Se abre con estos ajustes?"""
     try:
-        comprobar(device=dispositivo, channels=canales, samplerate=fs, dtype="float32")
+        comprobar(device=dispositivo, channels=canales, samplerate=fs, dtype="float32", extra_settings=extra)
         return True
     except Exception:  # noqa: BLE001
         return False
 
 
-def _extra(api: str, exclusivo: bool):
+def _extra(api: str, exclusivo):
+    """Ajustes de WASAPI: ``True`` exclusivo, ``False`` compartido, ``CONVERTIR`` compartido
+    con conversión de frecuencia de Windows. Con otras API no hace nada."""
     import sounddevice as sd
 
-    if exclusivo and "WASAPI" in api.upper():
+    if "WASAPI" not in api.upper():
+        return None
+    if exclusivo == CONVERTIR:
+        try:
+            return sd.WasapiSettings(auto_convert=True)
+        except TypeError:  # sounddevice < 0.5 no tiene auto_convert
+            return None
+    if exclusivo:
         return sd.WasapiSettings(exclusive=True)
     return None
 
@@ -266,6 +307,7 @@ def _reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
         except sd.PortAudioError as e:
             raise _explicar(e, "reproducir", devs[dispositivo_salida]) from e
         fin.wait(timeout=margen_s + 5)
+    _comprobar_senal(grab[: pos["i"]], devs[dispositivo_entrada])
     return grab[: pos["i"]]
 
 
@@ -286,7 +328,28 @@ def _grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int =
         sd.wait()
     except sd.PortAudioError as e:
         raise _explicar(e, "grabar", d) from e
+    _comprobar_senal(x, d)
     return x
+
+
+def _comprobar_senal(x: np.ndarray, disp: dict) -> None:
+    """El dispositivo se abrió pero no llegó audio, o llegó todo a cero.
+
+    Lo segundo es lo que hace Windows cuando la privacidad del micrófono bloquea a
+    las aplicaciones de escritorio: no da error, entrega silencio digital.
+    """
+    nombre = f"«{disp['nombre'].strip()}» [{disp['api']}]"
+    if len(x) == 0:
+        raise ErrorCaptura(
+            f"{nombre} se ha abierto pero no ha enviado audio. Desconecta y vuelve a conectar el OmniMic "
+            "(mejor en otro puerto USB), pulsa «Buscar dispositivos de nuevo» y repite; si sigue, desactiva "
+            "«Modo exclusivo».") from SinSenal("sin muestras")
+    if not np.any(x):
+        raise ErrorCaptura(
+            f"{nombre} graba, pero todo ceros. Casi siempre es la privacidad de Windows: Configuración › "
+            "Privacidad y seguridad › Micrófono › activa «Acceso al micrófono» y «Permitir que las "
+            "aplicaciones de escritorio accedan al micrófono». Cierra también el software de OmniMic.") \
+            from SinSenal("todo ceros")
 
 
 def reproducir(senal: np.ndarray, fs: int, dispositivo_salida: int, exclusivo: bool = True,

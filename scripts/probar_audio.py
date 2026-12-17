@@ -26,6 +26,10 @@ for i, d in oms:
     modos = [("compartido", None)]
     if "WASAPI" in api:
         modos.insert(0, ("exclusivo", sd.WasapiSettings(exclusive=True)))
+        try:
+            modos.append(("convierte", sd.WasapiSettings(auto_convert=True)))
+        except TypeError:  # sounddevice < 0.5
+            pass
     for modo, extra in modos:
         etiqueta = f"{i:>3}  {api:<20} {modo:<10}"
         try:
@@ -48,4 +52,6 @@ if not bien or all(p == 0 for *_, p in bien):
 else:
     i, api, modo, _ = bien[0]
     print(f"Funciona: usa en el programa la entrada {i} [{api}]"
-          + (" con «Modo exclusivo» desactivado." if modo == "compartido" and "WASAPI" in api else "."))
+          + (" con «Modo exclusivo» desactivado." if modo == "compartido" and "WASAPI" in api else ".")
+          + ("\nSolo funciona dejando que Windows convierta la frecuencia: pon el OmniMic a 2 canales, 48000 Hz\n"
+             "en Windows › Sonido › Grabación › OmniMic › Propiedades › Opciones avanzadas." if modo == "convierte" else ""))

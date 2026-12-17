@@ -52,7 +52,7 @@ def test_si_ya_no_esta_lo_dice(monkeypatch):
         captura.grabar(1, 48000, 1)
 
 
-def test_otros_errores_no_se_reintentan(monkeypatch):
+def test_otros_errores_no_refrescan_pero_prueban_compartido(monkeypatch):
     monkeypatch.setattr(captura, "dispositivos", lambda: _lista(1))
     llamadas = []
     monkeypatch.setattr(captura, "refrescar", lambda: llamadas.append(1))
@@ -62,7 +62,7 @@ def test_otros_errores_no_se_reintentan(monkeypatch):
         e.__cause__ = RuntimeError("Invalid sample rate [PaErrorCode -9997]")
         raise e
     monkeypatch.setattr(captura, "_grabar", grabar)
-    with pytest.raises(captura.ErrorCaptura, match="otro"):
+    with pytest.raises(captura.ErrorCaptura, match="Tampoco se abre en modo compartido"):
         captura.grabar(1, 48000, 1)
     assert not llamadas
 
@@ -83,3 +83,60 @@ def test_sin_exclusivo_graba_en_compartido_y_avisa(monkeypatch):
     assert captura.aviso and "modo compartido" in captura.aviso
     captura.grabar(1, 48000, 1, exclusivo=False)
     assert captura.aviso is None
+
+
+def _fallo_host():
+    e = captura.ErrorCaptura("No se ha podido grabar")
+    e.__cause__ = RuntimeError("Unanticipated host error [PaErrorCode -9999]: "
+                               "Windows WASAPI error -2004287478: AUDCLNT_E_DEVICE_IN_USE")
+    return e
+
+
+def test_error_de_host_en_exclusivo_pasa_a_compartido(monkeypatch):
+    """Con el OmniMic, Windows suele dar -9999 en exclusivo (no -9996): antes no se reintentaba."""
+    monkeypatch.setattr(captura, "dispositivos", lambda: _lista(1))
+    refrescos = []
+    monkeypatch.setattr(captura, "refrescar", lambda: refrescos.append(1))
+    modos = []
+
+    def grabar(d, fs, ent, canales, exclusivo):
+        modos.append(exclusivo)
+        if exclusivo is True:
+            raise _fallo_host()
+        return np.zeros((10, 2))
+    monkeypatch.setattr(captura, "_grabar", grabar)
+    captura.grabar(1, 48000, 1, exclusivo=True)
+    assert modos == [True, False] and not refrescos
+    assert "modo compartido" in captura.aviso
+
+
+def test_frecuencia_distinta_usa_conversion_de_windows(monkeypatch):
+    monkeypatch.setattr(captura, "dispositivos", lambda: _lista(1))
+    monkeypatch.setattr(captura, "refrescar", lambda: None)
+    modos = []
+
+    def grabar(d, fs, ent, canales, exclusivo):
+        modos.append(exclusivo)
+        if exclusivo != captura.CONVERTIR:
+            e = captura.ErrorCaptura("No se ha podido grabar")
+            e.__cause__ = RuntimeError("Invalid sample rate [PaErrorCode -9997]")
+            raise e
+        return np.zeros((10, 2))
+    monkeypatch.setattr(captura, "_grabar", grabar)
+    captura.grabar(1, 48000, 1, exclusivo=True)
+    assert modos == [True, False, captura.CONVERTIR]
+    assert "convierta la frecuencia" in captura.aviso
+
+
+def test_todo_ceros_no_se_reintenta_y_apunta_a_privacidad(monkeypatch):
+    monkeypatch.setattr(captura, "dispositivos", lambda: _lista(1))
+    monkeypatch.setattr(captura, "refrescar", lambda: None)
+    modos = []
+
+    def grabar(d, fs, ent, canales, exclusivo):
+        modos.append(exclusivo)
+        captura._comprobar_senal(np.zeros((10, 2)), _lista(1)[1])
+    monkeypatch.setattr(captura, "_grabar", grabar)
+    with pytest.raises(captura.ErrorCaptura, match="Privacidad"):
+        captura.grabar(1, 48000, 1, exclusivo=True)
+    assert modos == [True]
