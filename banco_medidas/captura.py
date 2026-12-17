@@ -66,31 +66,64 @@ def _dispositivo_invalido(e: BaseException) -> bool:
     return "-9996" in txt or "Invalid device" in txt
 
 
-def _con_reintento(fn, ids: list[int], *args, **kw):
-    """Llama a ``fn(*ids, ...)``; si el dispositivo ya no vale, refresca y reintenta una vez."""
+aviso: str | None = None
+"""Aviso de la última captura (p. ej. que se grabó sin modo exclusivo); None si no hubo."""
+
+AVISO_COMPARTIDO = (
+    "Windows no ha dejado abrir {disp} en modo exclusivo y se ha grabado en modo compartido. "
+    "La medida vale si en Windows › Sonido › Propiedades › Opciones avanzadas el formato es "
+    "48000 Hz (así Windows no remuestrea) y las «mejoras de audio» están desactivadas; la deriva "
+    "se corrige igual con los marcadores. Anótalo en Incidencias («sin modo exclusivo») y, para no "
+    "ver este aviso, desactiva «Modo exclusivo» en la pestaña 4.")
+
+
+def _con_reintento(fn, ids: list[int], exclusivo: bool = False):
+    """Llama a ``fn(*ids, exclusivo)`` y se recupera de «Invalid device» (-9996).
+
+    PortAudio da ese error en dos casos: el número de dispositivo ya no vale (el
+    OmniMic se reconectó con el programa abierto) o Windows no deja abrir el
+    dispositivo en modo exclusivo. Por eso: 1) refresca la lista y reintenta con
+    el número nuevo; 2) si sigue fallando y se pidió modo exclusivo, prueba en
+    modo compartido y deja el motivo en ``aviso``.
+    """
+    global aviso
+    aviso = None
     devs = dispositivos()
     antes = [devs[i] if i is not None and 0 <= i < len(devs) else None for i in ids]
     try:
-        return fn(*ids, *args, **kw)
+        return fn(*ids, exclusivo)
     except ErrorCaptura as e:
         if not _dispositivo_invalido(e):
             raise
-        refrescar()
-        nuevos = [_reubicar(d) if d is not None else None for d in antes]
-        falta = [d for d, n in zip(antes, nuevos) if d is not None and n is None]
-        if falta:
-            raise ErrorCaptura(
-                f"«{falta[0]['nombre']}» [{falta[0]['api']}] ya no aparece entre los dispositivos de audio. "
-                "Comprueba el cable USB, espera a que Windows lo reconozca y pulsa «Buscar dispositivos de "
-                "nuevo» (pestaña 4 o 5).") from e
-        try:
-            return fn(*nuevos, *args, **kw)
-        except ErrorCaptura as e2:
-            if _dispositivo_invalido(e2):
-                raise ErrorCaptura(
-                    f"{e2}\n\nSe ha vuelto a buscar el dispositivo y sigue sin abrirse. Cierra el programa "
-                    "(Ctrl+C en la terminal), deja el OmniMic conectado y vuelve a arrancarlo.") from e2
+        primero = e
+    refrescar()
+    nuevos = [_reubicar(d) if d is not None else None for d in antes]
+    falta = [d for d, n in zip(antes, nuevos) if d is not None and n is None]
+    if falta:
+        raise ErrorCaptura(
+            f"«{falta[0]['nombre']}» [{falta[0]['api']}] ya no aparece entre los dispositivos de audio. "
+            "Comprueba el cable USB, espera a que Windows lo reconozca y pulsa «Buscar dispositivos de "
+            "nuevo» (pestaña 4 o 5).") from primero
+    try:
+        return fn(*nuevos, exclusivo)
+    except ErrorCaptura as e2:
+        if not _dispositivo_invalido(e2):
             raise
+        segundo = e2
+    if exclusivo:
+        try:
+            out = fn(*nuevos, False)
+        except ErrorCaptura as e3:
+            raise ErrorCaptura(
+                f"{e3}\n\nTampoco se abre en modo compartido. Cierra el programa (Ctrl+C en la terminal), "
+                "deja el OmniMic conectado y vuelve a arrancarlo; si sigue igual, prueba la versión "
+                "[Windows DirectSound] o [MME] del OmniMic.") from e3
+        nombres = " y ".join(f"«{d['nombre'].strip()}» [{d['api']}]" for d in antes if d is not None)
+        aviso = AVISO_COMPARTIDO.format(disp=nombres)
+        return out
+    raise ErrorCaptura(
+        f"{segundo}\n\nSe ha vuelto a buscar el dispositivo y sigue sin abrirse. Cierra el programa "
+        "(Ctrl+C en la terminal), deja el OmniMic conectado y vuelve a arrancarlo.") from segundo
 
 
 def buscar_omnimic() -> list[dict]:
@@ -139,20 +172,36 @@ def comprobar_dispositivos(fs: int, entrada: int | None, salida: int | None = No
     out = []
     if entrada is not None:
         d = devs[entrada]
+        ch = canales_validos(d, canales_entrada)
         try:
-            sd.check_input_settings(device=entrada, channels=canales_validos(d, canales_entrada),
-                                    samplerate=fs, dtype="float32",
+            sd.check_input_settings(device=entrada, channels=ch, samplerate=fs, dtype="float32",
                                     extra_settings=_extra(d["api"], exclusivo))
         except Exception as e:  # noqa: BLE001
-            out.append(str(_explicar(e, "grabar", d)))
+            if exclusivo and _extra(d["api"], True) is not None and _abre(sd.check_input_settings, entrada, ch, fs):
+                out.append("AVISO: " + AVISO_COMPARTIDO.format(disp=f"«{d['nombre'].strip()}» [{d['api']}]"))
+            else:
+                out.append(str(_explicar(e, "grabar", d)))
     if salida is not None:
         d = devs[salida]
+        ch = min(2, d["salidas"])
         try:
-            sd.check_output_settings(device=salida, channels=min(2, d["salidas"]), samplerate=fs,
+            sd.check_output_settings(device=salida, channels=ch, samplerate=fs,
                                      dtype="float32", extra_settings=_extra(d["api"], exclusivo))
         except Exception as e:  # noqa: BLE001
-            out.append(str(_explicar(e, "reproducir", d)))
+            if exclusivo and _extra(d["api"], True) is not None and _abre(sd.check_output_settings, salida, ch, fs):
+                out.append("AVISO: " + AVISO_COMPARTIDO.format(disp=f"«{d['nombre'].strip()}» [{d['api']}]"))
+            else:
+                out.append(str(_explicar(e, "reproducir", d)))
     return out
+
+
+def _abre(comprobar, dispositivo: int, canales: int, fs: int) -> bool:
+    """¿Se abre en modo compartido?"""
+    try:
+        comprobar(device=dispositivo, channels=canales, samplerate=fs, dtype="float32")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _extra(api: str, exclusivo: bool):
@@ -164,9 +213,12 @@ def _extra(api: str, exclusivo: bool):
 
 
 def reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
-                        dispositivo_entrada: int, *args, **kw) -> np.ndarray:
-    return _con_reintento(lambda s_, e_: _reproducir_y_grabar(senal, fs, s_, e_, *args, **kw),
-                          [dispositivo_salida, dispositivo_entrada])
+                        dispositivo_entrada: int, canales_entrada: int = 2,
+                        margen_s: float = 2.0, exclusivo: bool = True,
+                        canales_salida: int = 2) -> np.ndarray:
+    return _con_reintento(
+        lambda s_, e_, ex: _reproducir_y_grabar(senal, fs, s_, e_, canales_entrada, margen_s, ex, canales_salida),
+        [dispositivo_salida, dispositivo_entrada], exclusivo)
 
 
 def _reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
@@ -220,7 +272,7 @@ def _reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
 def grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int = 2,
            exclusivo: bool = True) -> np.ndarray:
     """Grabación simple (ruido de fondo, calibrador, tono de referencia)."""
-    return _con_reintento(lambda e_: _grabar(duracion_s, fs, e_, canales, exclusivo), [dispositivo_entrada])
+    return _con_reintento(lambda e_, ex: _grabar(duracion_s, fs, e_, canales, ex), [dispositivo_entrada], exclusivo)
 
 
 def _grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int = 2,
@@ -240,7 +292,7 @@ def _grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int =
 def reproducir(senal: np.ndarray, fs: int, dispositivo_salida: int, exclusivo: bool = True,
                canales_salida: int = 2) -> None:
     """Solo reproduce (C1/C2: graba el propio dispositivo bajo prueba)."""
-    _con_reintento(lambda s_: _reproducir(senal, fs, s_, exclusivo, canales_salida), [dispositivo_salida])
+    _con_reintento(lambda s_, ex: _reproducir(senal, fs, s_, ex, canales_salida), [dispositivo_salida], exclusivo)
 
 
 def _reproducir(senal: np.ndarray, fs: int, dispositivo_salida: int, exclusivo: bool = True,

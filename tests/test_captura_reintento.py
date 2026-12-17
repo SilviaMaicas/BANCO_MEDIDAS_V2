@@ -65,3 +65,21 @@ def test_otros_errores_no_se_reintentan(monkeypatch):
     with pytest.raises(captura.ErrorCaptura, match="otro"):
         captura.grabar(1, 48000, 1)
     assert not llamadas
+
+
+def test_sin_exclusivo_graba_en_compartido_y_avisa(monkeypatch):
+    monkeypatch.setattr(captura, "dispositivos", lambda: _lista(1))
+    monkeypatch.setattr(captura, "refrescar", lambda: None)
+    modos = []
+
+    def grabar(d, fs, ent, canales, exclusivo):
+        modos.append(exclusivo)
+        if exclusivo:
+            raise _fallo()
+        return np.zeros((10, 2))
+    monkeypatch.setattr(captura, "_grabar", grabar)
+    captura.grabar(1, 48000, 1, exclusivo=True)
+    assert modos == [True, True, False]
+    assert captura.aviso and "modo compartido" in captura.aviso
+    captura.grabar(1, 48000, 1, exclusivo=False)
+    assert captura.aviso is None

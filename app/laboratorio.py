@@ -409,8 +409,11 @@ def _selector_dispositivos(fs):
         st.caption("Recomendado en Windows: la versión [Windows WASAPI] del dispositivo, en modo exclusivo.")
     problemas = captura.comprobar_dispositivos(fs, ent["id"], sal["id"], 2, excl)
     for pr in problemas:
-        st.error(pr)
-    if not problemas:
+        if pr.startswith("AVISO: "):
+            st.warning(pr[7:])
+        else:
+            st.error(pr)
+    if not [p for p in problemas if not p.startswith("AVISO: ")]:
         st.caption("✅ Entrada y salida se pueden abrir a esta frecuencia de muestreo.")
     return ent["id"], sal["id"], False
 
@@ -451,6 +454,8 @@ def pagina_calibracion():
             except captura.ErrorCaptura as e:
                 st.error(str(e))
                 return
+            if captura.aviso:
+                st.warning(captura.aviso)
         sens = sensibilidad(x[:, 0], fs, spl)
         cal = {"sensibilidad_dbfs_pa": sens, "referencia_db_spl": spl, "modo": modo}
         s.guardar(os.path.join("calibracion", "sensibilidad.json"), cal)
@@ -465,6 +470,8 @@ def pagina_calibracion():
         except captura.ErrorCaptura as e:
             st.error(str(e))
             return
+        if not simulado and captura.aviso:
+            st.warning(captura.aviso)
         r = ruido_por_octava(x[:, 0], fs, cal.get("sensibilidad_dbfs_pa"))
         s.guardar(os.path.join("calibracion", "ruido_fondo.json"), r)
         st.bar_chart({f"{k} Hz": v for k, v in r.items()})
@@ -586,6 +593,9 @@ def pagina_captura():
                 except captura.ErrorCaptura as e:
                     st.error(str(e))
                     return
+                if captura.aviso:
+                    st.warning(captura.aviso)
+                    incid = (f"{incid}; " if incid else "") + "sin modo exclusivo (automático)"
         meta = Toma(s.id, medida, fuente, pf, pm, int(orient), toma_n,
                     list(cf or []), list(cm or []),
                     equipos={"omnimic": f"{d['omnimic']} {d.get('omnimic_serie', '')}", "resto": d["equipos"]},
@@ -621,6 +631,8 @@ def seccion_importar(s, d, plan, medida, fuente, pf, pm, orient, cf, cm, vol, ca
         with st.spinner("Reproduciendo (~54 s)…"):
             try:
                 captura.reproducir(senal, d["fs"], sal, exclusivo=st.session_state.get("exclusivo", True))
+                if captura.aviso:
+                    st.warning(captura.aviso)
             except captura.ErrorCaptura as e:
                 st.error(str(e))
     c = st.columns([2, 1])
