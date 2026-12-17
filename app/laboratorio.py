@@ -374,11 +374,15 @@ def pagina_senal():
 
 
 def _selector_dispositivos(fs):
+    if st.button("🔄 Buscar dispositivos de nuevo",
+                 help="Úsalo si has conectado o reconectado el OmniMic con el programa abierto: "
+                      "vuelve a leer la lista de dispositivos de audio (recargar la página no basta)."):
+        captura.refrescar()
     devs = captura.dispositivos()
     om = captura.buscar_omnimic()
     if devs and not om:
         st.warning("No se encuentra el **OmniMic** entre los dispositivos de grabación. Conéctalo por USB, "
-                   "espera a que Windows lo reconozca y recarga la página (F5). Mientras tanto, usa el modo "
+                   "espera a que Windows lo reconozca y pulsa «Buscar dispositivos de nuevo». Mientras tanto, usa el modo "
                    "simulado.")
     simulado = st.toggle("Modo simulado (sin hardware)", value=not devs or not om)
     if simulado or not devs:

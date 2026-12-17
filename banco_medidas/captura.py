@@ -36,6 +36,63 @@ def dispositivos() -> list[dict]:
     return out
 
 
+def refrescar() -> None:
+    """Vuelve a leer la lista de dispositivos de audio.
+
+    PortAudio lee los dispositivos una sola vez, al iniciarse. Si el OmniMic se
+    conecta o se reconecta con el programa abierto, los números de dispositivo
+    que tiene guardados dejan de valer y Windows responde «Invalid device»
+    (PaErrorCode -9996). Recargar la página no basta: hay que reiniciar PortAudio.
+    """
+    try:
+        import sounddevice as sd
+    except Exception:  # noqa: BLE001
+        return
+    sd._terminate()
+    sd._initialize()
+
+
+def _reubicar(d: dict) -> int | None:
+    """Número actual del dispositivo con el mismo nombre y la misma API que ``d``."""
+    for x in dispositivos():
+        if x["nombre"] == d["nombre"] and x["api"] == d["api"]:
+            return x["id"]
+    return None
+
+
+def _dispositivo_invalido(e: BaseException) -> bool:
+    causa = e.__cause__ if isinstance(e, ErrorCaptura) else e
+    txt = str(causa)
+    return "-9996" in txt or "Invalid device" in txt
+
+
+def _con_reintento(fn, ids: list[int], *args, **kw):
+    """Llama a ``fn(*ids, ...)``; si el dispositivo ya no vale, refresca y reintenta una vez."""
+    devs = dispositivos()
+    antes = [devs[i] if i is not None and 0 <= i < len(devs) else None for i in ids]
+    try:
+        return fn(*ids, *args, **kw)
+    except ErrorCaptura as e:
+        if not _dispositivo_invalido(e):
+            raise
+        refrescar()
+        nuevos = [_reubicar(d) if d is not None else None for d in antes]
+        falta = [d for d, n in zip(antes, nuevos) if d is not None and n is None]
+        if falta:
+            raise ErrorCaptura(
+                f"«{falta[0]['nombre']}» [{falta[0]['api']}] ya no aparece entre los dispositivos de audio. "
+                "Comprueba el cable USB, espera a que Windows lo reconozca y pulsa «Buscar dispositivos de "
+                "nuevo» (pestaña 4 o 5).") from e
+        try:
+            return fn(*nuevos, *args, **kw)
+        except ErrorCaptura as e2:
+            if _dispositivo_invalido(e2):
+                raise ErrorCaptura(
+                    f"{e2}\n\nSe ha vuelto a buscar el dispositivo y sigue sin abrirse. Cierra el programa "
+                    "(Ctrl+C en la terminal), deja el OmniMic conectado y vuelve a arrancarlo.") from e2
+            raise
+
+
 def buscar_omnimic() -> list[dict]:
     return [d for d in dispositivos() if "omnimic" in d["nombre"].lower() and d["entradas"] > 0]
 
@@ -47,7 +104,8 @@ class ErrorCaptura(RuntimeError):
 CAUSAS = (
     "Revisa, por este orden:\n"
     "1. Que el OmniMic esté conectado por USB y aparezca en la lista de entradas como «OmniMic» "
-    "(si no aparece, desconéctalo y vuelve a conectarlo, y recarga la página).\n"
+    "(si no aparece o lo has reconectado, pulsa «Buscar dispositivos de nuevo»; si sigue igual, cierra "
+    "el programa con Ctrl+C y vuelve a arrancarlo con el OmniMic ya conectado).\n"
     "2. Que el software de OmniMic esté cerrado: mientras está abierto tiene ocupado el micrófono.\n"
     "3. Windows › Configuración › Privacidad › Micrófono: «Permitir que las aplicaciones de escritorio "
     "accedan al micrófono» activado.\n"
@@ -106,6 +164,12 @@ def _extra(api: str, exclusivo: bool):
 
 
 def reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
+                        dispositivo_entrada: int, *args, **kw) -> np.ndarray:
+    return _con_reintento(lambda s_, e_: _reproducir_y_grabar(senal, fs, s_, e_, *args, **kw),
+                          [dispositivo_salida, dispositivo_entrada])
+
+
+def _reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
                         dispositivo_entrada: int, canales_entrada: int = 2,
                         margen_s: float = 2.0, exclusivo: bool = True,
                         canales_salida: int = 2) -> np.ndarray:
@@ -156,6 +220,11 @@ def reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
 def grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int = 2,
            exclusivo: bool = True) -> np.ndarray:
     """Grabación simple (ruido de fondo, calibrador, tono de referencia)."""
+    return _con_reintento(lambda e_: _grabar(duracion_s, fs, e_, canales, exclusivo), [dispositivo_entrada])
+
+
+def _grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int = 2,
+            exclusivo: bool = True) -> np.ndarray:
     import sounddevice as sd
 
     d = dispositivos()[dispositivo_entrada]
@@ -171,6 +240,11 @@ def grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int = 
 def reproducir(senal: np.ndarray, fs: int, dispositivo_salida: int, exclusivo: bool = True,
                canales_salida: int = 2) -> None:
     """Solo reproduce (C1/C2: graba el propio dispositivo bajo prueba)."""
+    _con_reintento(lambda s_: _reproducir(senal, fs, s_, exclusivo, canales_salida), [dispositivo_salida])
+
+
+def _reproducir(senal: np.ndarray, fs: int, dispositivo_salida: int, exclusivo: bool = True,
+                canales_salida: int = 2) -> None:
     import sounddevice as sd
 
     d = dispositivos()[dispositivo_salida]
