@@ -109,8 +109,8 @@ CAUSAS = (
     "2. Que el software de OmniMic esté cerrado: mientras está abierto tiene ocupado el micrófono.\n"
     "3. Windows › Configuración › Privacidad › Micrófono: «Permitir que las aplicaciones de escritorio "
     "accedan al micrófono» activado.\n"
-    "4. Windows › Sonido › Grabación › OmniMic › Propiedades › Opciones avanzadas: «2 canales, 24 bits, "
-    "48000 Hz» (V2) y marcadas las dos casillas del modo exclusivo.\n"
+    "4. Windows › Sonido › Grabación › OmniMic › Propiedades › Opciones avanzadas: «2 canales, 48000 Hz» "
+    "(V2; 16 o 24 bits, los que ofrezca Windows, valen los dos) y marcadas las dos casillas del modo exclusivo.\n"
     "5. Si sigue fallando, elige la versión [Windows WASAPI] del OmniMic o desactiva «Modo exclusivo».")
 
 
