@@ -595,7 +595,9 @@ def pagina_captura():
                     return
                 if captura.aviso:
                     st.warning(captura.aviso)
-                    incid = (f"{incid}; " if incid else "") + "sin modo exclusivo (automático)"
+                    motivo = ("remuestreo de Windows (automático)" if "convierta la frecuencia" in captura.aviso
+                              else "sin modo exclusivo (automático)")
+                    incid = (f"{incid}; " if incid else "") + motivo
         meta = Toma(s.id, medida, fuente, pf, pm, int(orient), toma_n,
                     list(cf or []), list(cm or []),
                     equipos={"omnimic": f"{d['omnimic']} {d.get('omnimic_serie', '')}", "resto": d["equipos"]},
