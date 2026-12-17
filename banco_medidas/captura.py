@@ -306,6 +306,8 @@ def _reproducir_y_grabar(senal: np.ndarray, fs: int, dispositivo_salida: int,
                     extra_settings=_extra(api_out, exclusivo))
         except sd.PortAudioError as e:
             raise _explicar(e, "reproducir", devs[dispositivo_salida]) from e
+        finally:
+            sd.stop()
         fin.wait(timeout=margen_s + 5)
     _comprobar_senal(grab[: pos["i"]], devs[dispositivo_entrada])
     return grab[: pos["i"]]
@@ -328,6 +330,8 @@ def _grabar(duracion_s: float, fs: int, dispositivo_entrada: int, canales: int =
         sd.wait()
     except sd.PortAudioError as e:
         raise _explicar(e, "grabar", d) from e
+    finally:
+        sd.stop()  # suelta el micrófono aunque la grabación se interrumpa (en exclusivo nadie más puede abrirlo)
     _comprobar_senal(x, d)
     return x
 
@@ -370,6 +374,8 @@ def _reproducir(senal: np.ndarray, fs: int, dispositivo_salida: int, exclusivo: 
         sd.wait()
     except sd.PortAudioError as e:
         raise _explicar(e, "reproducir", d) from e
+    finally:
+        sd.stop()
 
 
 def simular_solo_grabar(senal: np.ndarray, fs: int, duracion_s: float, espera_s: float = 3.0,
